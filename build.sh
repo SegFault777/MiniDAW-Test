@@ -222,7 +222,7 @@ native_family() {
     if [ -f "$ROOT/resources/app.rc" ]; then
         (cd "$ROOT/resources" && rc -nologo -fo "$(cygpath -m "$BUILD")/native_app.res" app.rc) && res=("$(cygpath -m "$BUILD")/native_app.res")
     fi
-    local LIBS=(winmm.lib ole32.lib mfplat.lib mfreadwrite.lib mfuuid.lib shell32.lib user32.lib gdi32.lib comdlg32.lib advapi32.lib "${NF_LIBS[@]}")
+    local LIBS=(winmm.lib ole32.lib mfplat.lib mfreadwrite.lib mfuuid.lib shell32.lib user32.lib gdi32.lib comdlg32.lib advapi32.lib imm32.lib "${NF_LIBS[@]}")
 
     native_link() {
         echo "== $NF_TAG link"

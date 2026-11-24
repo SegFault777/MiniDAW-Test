@@ -146,6 +146,8 @@ void Studio::registerCommands() {
     // ------------------------------------------------------------------------------------------------ Region (audio)
     addCmd("Region", "Normalize...", "", 0, 0, [this] { dlgNormalize(); }, audio);
     addCmd("Region", "Reverse", "", 0, 0, sel([this](int t, int r) { m_s.reverseRegion(t, r); }), audio);
+    addCmd("Region", "Trim Start to Playhead", "", 0, 0, [this] { trimAtPlayhead(true); }, audio);
+    addCmd("Region", "Trim End to Playhead", "", 0, 0, [this] { trimAtPlayhead(false); }, audio);
     addCmd("Region", "Fades and Gain...", "", 0, 0, [this] { dlgFades(); }, audio);
     addCmd("Region", "Follow Tempo and Pitch...", "", 0, 0, [this] { dlgFlex(); }, audio);
     addCmd("Region", "Strip Silence...", "", 0, 0, [this] { dlgStripSilence(); }, audio);

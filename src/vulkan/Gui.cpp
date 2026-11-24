@@ -330,7 +330,10 @@ bool Gui::textField(Id i, const Rect& r, std::string& s, const std::string& hint
             else if (ev.key == KeyEnd) { e.caret = int(s.size()); if (!shiftHeld) e.sel = e.caret; }
             else if (ev.key == KeyBackspace) { if (!eraseSel() && e.caret > 0) { const size_t p = prevCp(s, size_t(e.caret)); s.erase(p, size_t(e.caret) - p); e.caret = e.sel = int(p); if (changed) *changed = true; } }
             else if (ev.key == KeyDelete) { if (!eraseSel() && size_t(e.caret) < s.size()) { s.erase(size_t(e.caret), nextCpPos(s, size_t(e.caret)) - size_t(e.caret)); if (changed) *changed = true; } }
-            else if (ev.key == KeyEnter) { submitted = true; e.fresh = true; m_focus = 0; }
+            else if (ev.key == KeyEnter) {
+                if (!m_text.empty()) { eraseSel(); s.insert(size_t(e.caret), m_text); e.caret += int(m_text.size()); e.sel = e.caret; m_text.clear(); if (changed) *changed = true; }   // the last IME syllable arrives together with Enter
+                submitted = true; e.fresh = true; m_focus = 0;
+            }
             else if (ev.key == KeyEscape) { s = e.original; e.fresh = true; m_focus = 0; if (changed) *changed = true; }
             else if (ctrlHeld && ev.key == 'A') { e.sel = 0; e.caret = int(s.size()); }
             else if (ctrlHeld && (ev.key == 'C' || ev.key == 'X')) {
@@ -352,9 +355,22 @@ bool Gui::textField(Id i, const Rect& r, std::string& s, const std::string& hint
     m_dl->rrectStroke(r, radius, 1, mix(border, accent, f));
     m_dl->pushClip(r.inset(5, 1));
     const std::string shown = password ? std::string(s.size() / 1, '*') : s;
+    const std::string pre = focused && !password ? m_preedit : std::string();   // text being composed by the IME, shown at the caret
     const float tw = m_dl->textWidth(shown.substr(0, size_t(e.caret)), normal);
-    const float shiftX = focused ? std::max(0.f, tw - (r.w - 14)) : 0.f;
+    const float pw = pre.empty() ? 0.f : m_dl->textWidth(pre, normal);
+    const float shiftX = focused ? std::max(0.f, tw + pw - (r.w - 14)) : 0.f;
+    if (focused) {
+        m_caretSeen = true;
+        m_caretX = r.x + 6 + tw + pw - shiftX; m_caretY = r.y + 4; m_caretH = r.h - 8;
+    }
     if (s.empty() && !focused) m_dl->textIn({r.x + 6, r.y, r.w - 12, r.h}, tr(hint), textMute, normal);
+    else if (!pre.empty()) {
+        const float ty = r.y + (r.h - m_dl->lineHeight(normal)) * 0.5f;
+        m_dl->text(r.x + 6 - shiftX, ty, shown.substr(0, size_t(e.caret)), text, normal);
+        m_dl->text(r.x + 6 + tw - shiftX, ty, pre, accent, normal);
+        m_dl->rect({r.x + 6 + tw - shiftX, r.y + r.h - 6, pw, 1}, accent);   // underline: not committed yet
+        m_dl->text(r.x + 6 + tw + pw - shiftX, ty, shown.substr(size_t(e.caret)), text, normal);
+    }
     else {
         if (focused && e.caret != e.sel) {
             const float a = m_dl->textWidth(shown.substr(0, size_t(std::min(e.caret, e.sel))), normal), b = m_dl->textWidth(shown.substr(0, size_t(std::max(e.caret, e.sel))), normal);
@@ -362,7 +378,7 @@ bool Gui::textField(Id i, const Rect& r, std::string& s, const std::string& hint
         }
         m_dl->text(r.x + 6 - shiftX, r.y + (r.h - m_dl->lineHeight(normal)) * 0.5f, shown, text, normal);
     }
-    if (focused && std::fmod(m_time, 1.0) < 0.6) m_dl->rect({r.x + 6 + tw - shiftX, r.y + 4, 1, r.h - 8}, text);
+    if (focused && std::fmod(m_time, 1.0) < 0.6) m_dl->rect({r.x + 6 + tw + pw - shiftX, r.y + 4, 1, r.h - 8}, text);
     m_dl->popClip();
     if (it.hovered) setCursor(Cursor::IBeam);
     return submitted;
@@ -626,6 +642,8 @@ void Gui::endFrame() {
     if (m_focusIsText && !m_textFocusSeen) { m_focus = 0; m_focusIsText = false; }
     m_textFocus = m_textFocusSeen;
     m_textFocusSeen = false;
+    m_caretValid = m_caretSeen;
+    m_caretSeen = false;
     if (m_focus == 0) m_focusIsText = false;
     for (int b = 0; b < 3; ++b) { m_pressedEdge[b] = false; m_releasedEdge[b] = false; }
     if (m_active != 0 && !m_down[0]) m_active = 0;

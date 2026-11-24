@@ -108,11 +108,16 @@ public:
     bool hasClipboard() const { return m_hasClip; }
     int pasteRegion(int track, double beat);
     int duplicateTrack(int i);
-    void setRegionAudio(int t, int r, float gainDb, i64 fadeInFrames, i64 fadeOutFrames);
+    /// 'undoStep' false: no undo step of its own (a drag makes one step at its start and changes the values without more).
+    void setRegionAudio(int t, int r, float gainDb, i64 fadeInFrames, i64 fadeOutFrames, bool undoStep = true);
     void setRegionMute(int t, int r, bool mute);
     void renameRegion(int t, int r, const std::string& name);
     void moveTrack(int from, int to);
     void setTrackColor(int i, Color color);
+    /// Cut the start / the end of an audio region at a beat inside it (the audio itself is kept: the region is only made shorter). False when the beat is
+    /// not inside the region or the region is stretched (follow tempo / transposed). One undo step each.
+    bool trimRegionStart(int t, int r, double atBeat);
+    bool trimRegionEnd(int t, int r, double atBeat);
     void reverseRegion(int t, int r);
     void normalizeRegion(int t, int r, float targetDb = -1.f);
     void setRegionNotes(int t, int r, const std::vector<Note>& notes);
@@ -230,7 +235,11 @@ public:
     double frameToBeat(double frame) const { return tempoMap()->frameToBeat(frame); }
 
     // ---- Undo / redo ----
-    void checkpoint() { pushUndo(); }
+    void checkpoint() { m_undoTag.clear(); pushUndo(); }
+    /// Like checkpoint(), but a change with the same tag within 0.6 s of the previous one joins that undo step: a slider drag that sets a value
+    /// every frame is one step, not sixty (which would push the older history out).
+    void checkpointCoalesced(const std::string& tag);
+    std::size_t undoDepth() const { std::lock_guard<std::mutex> l(m_mutex); return m_undo.size(); }   // for the tests
     void clearHistory() { m_undo.clear(); m_redo.clear(); }
     void undo();
     void redo();
@@ -358,6 +367,8 @@ private:
     std::atomic<std::uint64_t> m_rev{0};
     std::atomic<bool> m_groupLink{true};
     int m_loadedVersion = 0;
+    std::string m_undoTag;
+    std::chrono::steady_clock::time_point m_undoTagTime{};
     std::atomic<int> m_flush{0};   // bit 0: release synth notes, bit 1: reset every effect
     std::atomic<float> m_master{0.9f};
     std::atomic<int> m_recOffsetMs{0};

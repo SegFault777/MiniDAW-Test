@@ -707,6 +707,22 @@ MIDI Channel	MIDIチャンネル
 Channel	チャンネル
 The channel of this track in an exported MIDI file.	書き出したMIDIファイルでこのトラックが使うチャンネルです。
 Opened a project saved by a newer MiniDAW: some settings may be missing.	新しいバージョンのMiniDAWで保存されたプロジェクトを開きました。一部の設定が失われている可能性があります。
+Preferences and handy extras	環境設定と便利な機能
+Preferences (Ctrl+,) chooses the audio output and input, the buffer size, the language, the interface scale and the icon style. A smaller buffer lowers the delay, a larger one is safer on a slow computer.	環境設定（Ctrl+,）では、オーディオの出力と入力、バッファサイズ、言語、画面の拡大率、アイコンのスタイルを選びます。バッファが小さいほど遅延が減り、大きいほど動作の遅いコンピュータでも安全です。
+For another program you can choose the MIDI channel of an instrument track: select the track and use MIDI Ch in the inspector. Auto numbers the channels for you, and the drums always use channel 10.	他のプログラムで使うために、インストゥルメントトラックのMIDIチャンネルを選べます。トラックを選び、インスペクターのMIDIチャンネルを使います。自動ではチャンネルが自動で割り当てられ、ドラムは常に10チャンネルです。
+The layout of the window is remembered for the next start. Ctrl+K finds any command by name, also the ones that have no menu entry.	ウィンドウのレイアウトは次回の起動でも保たれます。Ctrl+Kを押すと、メニューにないコマンドも名前で探せます。
+Looking for audio devices... open Preferences again in a moment.	オーディオデバイスを検索しています... しばらくしてから環境設定をもう一度開いてください。
+Drag the round handles to set the fades. Double-click a handle to remove its fade. Click the waveform to move the playhead. Ctrl + wheel zooms, the wheel scrolls.	丸いハンドルをドラッグしてフェードを調整します。ハンドルをダブルクリックするとそのフェードが解除されます。波形をクリックすると再生位置が移動します。 Ctrl+ホイールで拡大縮小、ホイールでスクロールします。
+Zoom in (Ctrl + wheel)	拡大 (Ctrl+ホイール)
+Zoom out (Ctrl + wheel)	縮小 (Ctrl+ホイール)
+Trim Start to Playhead	開始を再生位置でカット
+Trim End to Playhead	終了を再生位置でカット
+Trim Start	開始をカット
+Trim End	終了をカット
+Cut the start of the region at the playhead	リージョンの開始を再生位置でカットします
+Cut the end of the region at the playhead	リージョンの終了を再生位置でカットします
+Stretched or transposed audio cannot be trimmed here.	伸縮またはトランスポーズしたオーディオはここではカットできません。
+Put the playhead inside the audio region first.	先に再生位置をオーディオリージョンの中に置いてください。
 # Tutorial
 Mixer groups	ミキサーグループ
 Bringing files in	ファイルを取り込む
@@ -720,7 +736,7 @@ A Logic Pro project is a folder ending in .logicx: File > Import Logic Pro Proje
 Bounce / Export Audio (Ctrl+B) writes WAV, AIFF or MP3 from 44.1 to 96 kHz. MP3 files get title, artist and album tags.	バウンス / オーディオ書き出し（Ctrl+B）は44.1～96 kHzのWAV、AIFF、MP3を書き出します。MP3にはタイトル、アーティスト、アルバムのタグが付きます。
 Tick One file for every track to export stems. All files start at the same point and have the same length, so they line up at bar 1 in Logic Pro, Ableton Live or Cubase.	「トラックごとに1ファイル」にチェックするとステムを書き出します。すべてのファイルの開始位置と長さが同じなので、Logic Pro、Ableton Live、Cubaseで1小節目に合わせて置けます。
 Switch off Stems: keep master volume and limiter when the other program should do its own master processing. File > Export MIDI File also writes your tempo map, time signatures and markers.	相手のソフトでマスター処理を行いたいときは「ステム: マスターボリュームとリミッターを含める」をオフにします。ファイル > MIDIファイルを書き出すは、テンポマップ、拍子、マーカーも書き出します。
-This tutorial has 18 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	このチュートリアルは18ページの短い構成です。次へ／戻るボタン、または左右の矢印キーを使います。Escで閉じ、ヘルプ > チュートリアルからいつでも開き直せます。
+This tutorial has 19 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	このチュートリアルは19ページの短い構成です。次へ／戻るボタン、または左右の矢印キーを使います。Escで閉じ、ヘルプ > チュートリアルからいつでも開き直せます。
 Welcome to MiniDAW	MiniDAWへようこそ
 MiniDAW is a light, fast music studio: record, sequence, edit and mix in one window.	MiniDAWは軽くて高速な音楽スタジオです。1つのウィンドウで録音、シーケンス、編集、ミックスができます。
 You do not need to remember anything: Ctrl+K opens a palette that finds every command by name.	覚える必要はありません。Ctrl+Kを押すと、名前ですべてのコマンドを探せるパレットが開きます。

@@ -25,7 +25,7 @@ public:
     int presetCount() const override;
     const char* presetName(int index) const override;
 
-private:
+    /// One playing note (public only so that the render loops in Synth.cpp can be free templates).
     struct Voice {
         bool active = false, gate = false;
         int note = 0, stage = 0;           // stage: 0 attack, 1 decay, 2 sustain, 3 release
@@ -33,6 +33,8 @@ private:
         double ph1 = 0, ph2 = 0, phSub = 0;
         std::uint64_t age = 0;
     };
+
+private:
     std::array<Voice, 16> m_voices;
     std::uint64_t m_age = 0;
     Param *pW1, *pW2, *pMix, *pDet, *pSub, *pCut, *pRes, *pEnv, *pFDec, *pA, *pD, *pS, *pR, *pVol;

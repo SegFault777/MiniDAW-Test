@@ -707,6 +707,22 @@ MIDI Channel	Canal MIDI
 Channel	Canal
 The channel of this track in an exported MIDI file.	El canal de esta pista en un archivo MIDI exportado.
 Opened a project saved by a newer MiniDAW: some settings may be missing.	Se abrió un proyecto guardado con una versión más reciente de MiniDAW: puede que falten algunos ajustes.
+Preferences and handy extras	Preferencias y extras útiles
+Preferences (Ctrl+,) chooses the audio output and input, the buffer size, the language, the interface scale and the icon style. A smaller buffer lowers the delay, a larger one is safer on a slow computer.	En Preferencias (Ctrl+,) eliges la salida y la entrada de audio, el tamaño del búfer, el idioma, la escala de la interfaz y el estilo de los iconos. Un búfer más pequeño reduce el retardo; uno más grande es más seguro en un ordenador lento.
+For another program you can choose the MIDI channel of an instrument track: select the track and use MIDI Ch in the inspector. Auto numbers the channels for you, and the drums always use channel 10.	Para otro programa puedes elegir el canal MIDI de una pista de instrumento: selecciona la pista y usa Canal MIDI en el inspector. Auto numera los canales por ti y la batería siempre usa el canal 10.
+The layout of the window is remembered for the next start. Ctrl+K finds any command by name, also the ones that have no menu entry.	La disposición de la ventana se recuerda en el siguiente inicio. Ctrl+K encuentra cualquier comando por su nombre, también los que no tienen entrada de menú.
+Looking for audio devices... open Preferences again in a moment.	Buscando dispositivos de audio... vuelve a abrir Preferencias en un momento.
+Drag the round handles to set the fades. Double-click a handle to remove its fade. Click the waveform to move the playhead. Ctrl + wheel zooms, the wheel scrolls.	Arrastra los tiradores redondos para ajustar los fundidos. Haz doble clic en un tirador para quitar su fundido. Haz clic en la forma de onda para mover el cursor de reproducción. Ctrl + rueda hace zoom y la rueda desplaza.
+Zoom in (Ctrl + wheel)	Acercar (Ctrl + rueda)
+Zoom out (Ctrl + wheel)	Alejar (Ctrl + rueda)
+Trim Start to Playhead	Recortar el inicio en el cursor
+Trim End to Playhead	Recortar el final en el cursor
+Trim Start	Recortar inicio
+Trim End	Recortar final
+Cut the start of the region at the playhead	Recorta el inicio de la región en el cursor de reproducción
+Cut the end of the region at the playhead	Recorta el final de la región en el cursor de reproducción
+Stretched or transposed audio cannot be trimmed here.	El audio estirado o transpuesto no se puede recortar aquí.
+Put the playhead inside the audio region first.	Primero coloca el cursor de reproducción dentro de la región de audio.
 # Tutorial
 Mixer groups	Grupos del mezclador
 Bringing files in	Traer archivos
@@ -720,7 +736,7 @@ A Logic Pro project is a folder ending in .logicx: File > Import Logic Pro Proje
 Bounce / Export Audio (Ctrl+B) writes WAV, AIFF or MP3 from 44.1 to 96 kHz. MP3 files get title, artist and album tags.	Bounce / Exportar audio (Ctrl+B) escribe WAV, AIFF o MP3 de 44,1 a 96 kHz. Los MP3 llevan etiquetas de título, artista y álbum.
 Tick One file for every track to export stems. All files start at the same point and have the same length, so they line up at bar 1 in Logic Pro, Ableton Live or Cubase.	Marca Un archivo por pista para exportar stems. Todos empiezan en el mismo punto y duran lo mismo, así que encajan en el compás 1 en Logic Pro, Ableton Live o Cubase.
 Switch off Stems: keep master volume and limiter when the other program should do its own master processing. File > Export MIDI File also writes your tempo map, time signatures and markers.	Desactiva Stems: mantener volumen master y limitador si el otro programa debe hacer su propio procesado master. Archivo > Exportar archivo MIDI también escribe el mapa de tempo, los compases y los marcadores.
-This tutorial has 18 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	Este tutorial tiene 18 páginas cortas. Usa los botones Siguiente y Atrás o las flechas izquierda y derecha. Esc lo cierra y puedes volver a abrirlo desde Ayuda > Tutorial.
+This tutorial has 19 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	Este tutorial tiene 19 páginas cortas. Usa los botones Siguiente y Atrás o las flechas izquierda y derecha. Esc lo cierra y puedes volver a abrirlo desde Ayuda > Tutorial.
 Welcome to MiniDAW	Bienvenido a MiniDAW
 MiniDAW is a light, fast music studio: record, sequence, edit and mix in one window.	MiniDAW es un estudio musical ligero y rápido: graba, secuencia, edita y mezcla en una sola ventana.
 You do not need to remember anything: Ctrl+K opens a palette that finds every command by name.	No necesitas memorizar nada: Ctrl+K abre una paleta que encuentra cualquier comando por su nombre.

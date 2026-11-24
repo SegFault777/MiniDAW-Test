@@ -100,6 +100,12 @@ public:
     void setFocus(Id id) { m_focus = id; }
     void clearFocus() { m_focus = 0; }
     bool textFocused() const { return m_textFocus; }
+    /// IME composition (Korean / Japanese / Chinese typing): the text being composed is shown inside the focused text field at the caret,
+    /// underlined, and joins the text when the platform commits it (onText). The platform layer sets it from WM_IME_COMPOSITION.
+    void setPreedit(const std::string& utf8) { m_preedit = utf8; m_pendingInput = true; }
+    const std::string& preedit() const { return m_preedit; }
+    /// The caret of the focused text field in window coordinates (logical px: x, top y, height), for placing the IME windows. False without one.
+    bool imeCaret(float& x, float& y, float& h) const { x = m_caretX; y = m_caretY; h = m_caretH; return m_caretValid; }
     /// A key press (consumed when matched). Not delivered while a text field has the focus, unless 'evenInText'.
     bool key(int key, int mods = 0, bool allowRepeat = false, bool evenInText = false);
     bool keyAny(int key, bool allowRepeat = false);   // any modifiers
@@ -172,6 +178,9 @@ private:
     Id m_active = 0, m_hot = 0, m_focus = 0, m_prevHot = 0;
     float m_startX = 0, m_startY = 0;
     bool m_textFocus = false, m_textFocusSeen = false;
+    std::string m_preedit;
+    float m_caretX = 0, m_caretY = 0, m_caretH = 0;
+    bool m_caretValid = false, m_caretSeen = false;
     std::vector<Id> m_idStack;
     std::map<Id, float> m_anim;
     std::map<Id, EditState> m_edit;

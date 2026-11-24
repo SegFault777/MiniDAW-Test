@@ -18,6 +18,8 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windowsx.h>
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")
 
 #include <algorithm>
 #include <atomic>
@@ -163,7 +165,7 @@ struct App {
     std::string settingsPath, dataDir, exeDir;
     int autosaveMinutes = 2;
     float dpiScale = 1.f, userScale = 1.f;
-    bool dirty = true, inFrame = false, mouseTracked = false, portable = false;
+    bool dirty = true, inFrame = false, mouseTracked = false, portable = false, imeOn = true;
     std::string audioStatus;
     LARGE_INTEGER freq{}, start{};
 };
@@ -353,6 +355,41 @@ void applySettings(App& a) {
     a.dirty = true;
 }
 
+// IME (Korean / Japanese / Chinese typing). While no text field has the focus the window's input context is taken away, so that a keyboard in
+// Hangul mode still sends plain keys (Space, R, M, S ... keep working as shortcuts) instead of VK_PROCESSKEY. A text field gets it back, and the
+// IME windows are put at its caret; the text being composed is drawn by the field itself (WM_IME_COMPOSITION below).
+void syncIme(App& a) {
+    const bool want = a.gui.textFocused();
+    if (want != a.imeOn) {
+        if (want) ImmAssociateContextEx(a.hwnd, nullptr, IACE_DEFAULT);
+        else { ImmAssociateContext(a.hwnd, nullptr); a.gui.setPreedit({}); }
+        a.imeOn = want;
+    }
+    float x = 0, y = 0, h = 0;
+    if (!want || !a.gui.imeCaret(x, y, h)) return;
+    if (HIMC c = ImmGetContext(a.hwnd)) {
+        const float sc = std::max(0.75f, a.dpiScale * a.userScale);
+        COMPOSITIONFORM cf{};
+        cf.dwStyle = CFS_POINT;
+        cf.ptCurrentPos = {LONG(x * sc), LONG(y * sc)};
+        ImmSetCompositionWindow(c, &cf);
+        CANDIDATEFORM cd{};
+        cd.dwIndex = 0;
+        cd.dwStyle = CFS_CANDIDATEPOS;
+        cd.ptCurrentPos = {LONG(x * sc), LONG((y + h) * sc)};
+        ImmSetCandidateWindow(c, &cd);
+        ImmReleaseContext(a.hwnd, c);
+    }
+}
+
+std::wstring imeString(HIMC c, DWORD what) {
+    const LONG bytes = ImmGetCompositionStringW(c, what, nullptr, 0);
+    if (bytes <= 0) return {};
+    std::wstring s(size_t(bytes) / sizeof(wchar_t), L'\0');
+    ImmGetCompositionStringW(c, what, s.data(), DWORD(bytes));
+    return s;
+}
+
 void renderFrame(App& a) {
     if (a.inFrame || !a.renderer || !a.studio || IsIconic(a.hwnd)) return;
     RECT rc;
@@ -372,6 +409,7 @@ void renderFrame(App& a) {
         if (!a.fonts->consumeOverflow()) break;
     }
     if (!a.renderer->render(a.dl, *a.fonts, vkui::theme::bg0)) a.dirty = true;   // the swap chain was rebuilt: draw again
+    syncIme(a);
     if (a.fonts->takePending()) a.dirty = true;   // glyphs are still missing: draw the next frame at once (messages are handled in between)
     a.inFrame = false;
 }
@@ -466,6 +504,17 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     }
+    case WM_IME_STARTCOMPOSITION: return 0;   // the composition is drawn inside the text field, not in the system's own window
+    case WM_IME_COMPOSITION: {
+        if (HIMC c = ImmGetContext(h)) {
+            if (l & GCS_RESULTSTR) { const std::wstring r = imeString(c, GCS_RESULTSTR); if (!r.empty()) a->gui.onText(narrow(r)); a->gui.setPreedit({}); }
+            if (l & GCS_COMPSTR) a->gui.setPreedit(narrow(imeString(c, GCS_COMPSTR)));
+            ImmReleaseContext(h, c);
+        }
+        a->dirty = true;
+        return 0;   // handled here: no WM_CHAR for the result
+    }
+    case WM_IME_ENDCOMPOSITION: a->gui.setPreedit({}); a->dirty = true; return 0;
     case WM_KILLFOCUS: a->gui.setMods(0); return 0;
     case WM_DROPFILES: {
         HDROP drop = reinterpret_cast<HDROP>(w);
@@ -625,12 +674,33 @@ int main() {
     host.dataDir = app.dataDir;
     host.iconFontDirs = {app.exeDir + "\\fonts", app.dataDir + "\\fonts"};
     host.portable = app.portable;
-    host.audioDevices = [](bool input) {
-        std::vector<std::pair<std::string, std::string>> v;
-        for (const auto& d : input ? platform::audioInputs() : platform::audioOutputs()) v.emplace_back(d.id, d.name);
-        return v;
+    // The device lists live in a cache that a worker thread fills (reading them can block for seconds on some drivers); Preferences only reads the cache.
+    struct DeviceCache {
+        std::mutex m;
+        std::vector<std::pair<std::string, std::string>> outs, ins;
+        std::vector<std::string> midis;
+        bool ready = false;
+        std::atomic<bool> busy{false};
     };
-    host.midiDevices = [] { return platform::midiInputs(); };
+    auto devices = std::make_shared<DeviceCache>();
+    host.refreshDevices = [devices] {
+        if (devices->busy.exchange(true)) return;   // already reading
+        std::thread([devices] {
+            std::vector<std::pair<std::string, std::string>> o, i;
+            for (const auto& d : platform::audioOutputs()) o.emplace_back(d.id, d.name);
+            for (const auto& d : platform::audioInputs()) i.emplace_back(d.id, d.name);
+            std::vector<std::string> mi = platform::midiInputs();
+            {
+                std::lock_guard<std::mutex> l(devices->m);
+                devices->outs = std::move(o); devices->ins = std::move(i); devices->midis = std::move(mi); devices->ready = true;
+            }
+            devices->busy = false;
+        }).detach();
+    };
+    host.devicesReady = [devices] { std::lock_guard<std::mutex> l(devices->m); return devices->ready; };
+    host.audioDevices = [devices](bool input) { std::lock_guard<std::mutex> l(devices->m); return input ? devices->ins : devices->outs; };
+    host.midiDevices = [devices] { std::lock_guard<std::mutex> l(devices->m); return devices->midis; };
+    host.refreshDevices();   // at the start, so the lists are there when Preferences is opened
     host.plugins = [&app] { return pluginEntries(app); };
     host.rescanPlugins = [&app] { rescanPlugins(app); };
     host.openPluginEditor = [&app](const std::shared_ptr<dsp::ParamSet>& p) { return vst3n::openEditor(p, app.hwnd); };

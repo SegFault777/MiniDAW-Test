@@ -371,6 +371,54 @@ void Session::removeRegion(int t, int r) {
     changed(false);
 }
 
+bool Session::trimRegionStart(int t, int r, double atBeat) {
+    const auto tm = tempoMap();
+    i64 d = 0;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return false;
+        const Region& rg = m_tracks[size_t(t)].regions[size_t(r)];
+        if (rg.midi || !rg.audio || rg.flexed()) return false;
+        d = i64(std::llround(tm->beatToFrame(atBeat) - tm->beatToFrame(rg.start)));
+        if (d <= 0 || d >= rg.frames) return false;
+    }
+    checkpoint();
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        Region& rg = m_tracks[size_t(t)].regions[size_t(r)];
+        const double sf = tm->beatToFrame(rg.start);
+        rg.offset += d;
+        rg.frames -= d;
+        rg.srcFrames = rg.frames;
+        rg.start = tm->frameToBeat(sf + double(d));
+        rg.fadeIn = std::max<i64>(0, rg.fadeIn - d);
+        rg.fadeOut = std::min(rg.fadeOut, rg.frames);
+    }
+    changed(false);
+    return true;
+}
+
+bool Session::trimRegionEnd(int t, int r, double atBeat) {
+    double length = 0;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return false;
+        const Region& rg = m_tracks[size_t(t)].regions[size_t(r)];
+        if (rg.midi || !rg.audio || rg.flexed()) return false;
+        length = atBeat - rg.start;
+        if (length <= 0 || atBeat >= tempoMap()->frameToBeat(tempoMap()->beatToFrame(rg.start) + double(rg.frames)) - 1e-9) return false;
+    }
+    checkpoint();
+    resizeRegion(t, r, length);
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        Region& rg = m_tracks[size_t(t)].regions[size_t(r)];
+        rg.fadeIn = std::min(rg.fadeIn, rg.frames);
+        rg.fadeOut = std::min(rg.fadeOut, rg.frames);
+    }
+    return true;
+}
+
 void Session::splitRegion(int t, int r, double atBeat) {
     checkpoint();
     const auto tm = tempoMap();
@@ -529,8 +577,8 @@ int Session::duplicateTrack(int i) {
     return idx;
 }
 
-void Session::setRegionAudio(int t, int r, float gainDb, i64 fadeInFrames, i64 fadeOutFrames) {
-    checkpoint();
+void Session::setRegionAudio(int t, int r, float gainDb, i64 fadeInFrames, i64 fadeOutFrames, bool undoStep) {
+    if (undoStep) checkpointCoalesced("regionAudio:" + std::to_string(t) + ":" + std::to_string(r));
     REGION_OP(
         if (rg.midi) return;
         rg.gainDb = std::clamp(gainDb, -60.f, 24.f);
@@ -802,6 +850,14 @@ void Session::commitTempo() {
 }
 
 // ------------------------------------------------------------------ undo / redo
+void Session::checkpointCoalesced(const std::string& tag) {
+    const auto now = std::chrono::steady_clock::now();
+    if (tag == m_undoTag && now - m_undoTagTime < std::chrono::milliseconds(600)) { m_undoTagTime = now; markDirty(); return; }
+    pushUndo();
+    m_undoTag = tag;
+    m_undoTagTime = now;
+}
+
 void Session::pushUndo() {
     UndoState s{{}, tempoMap(), {}};
     std::lock_guard<std::mutex> l(m_mutex);
@@ -828,6 +884,7 @@ void Session::restore(UndoState s) {
 }
 
 void Session::undo() {
+    m_undoTag.clear();
     UndoState cur{{}, tempoMap(), {}};
     UndoState prev;
     {
@@ -843,6 +900,7 @@ void Session::undo() {
 }
 
 void Session::redo() {
+    m_undoTag.clear();
     UndoState cur{{}, tempoMap(), {}};
     UndoState next;
     {
@@ -1114,12 +1172,23 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
                 t.instrument->render(tb, frames);   // live notes only
             } else {
                 m_events.clear();
+                // the block in beats, two frames wider on each side: an event is placed at the nearest frame, so a note a little outside still counts
+                const double bLo = tm.frameToBeat(double(pos - 2)), bHi = tm.frameToBeat(double(pos + frames + 2));
                 if (jump) t.instrument->allNotesOff();
                 for (const Region& rg : t.regions) {
                     if (!rg.midi || rg.mute) continue;
                     const double regEnd = rg.start + rg.lengthBeats;
+                    // A region that ends before this block (and ended before 'pos' even with the longest release) or starts after it has no event
+                    // here: skip its notes without converting each of them from beats to frames. Only a jump needs notes that began earlier.
+                    if (!jump && (regEnd < bLo || rg.start > bHi)) continue;
                     for (const Note& n : rg.notes) {
                         if (n.start >= rg.lengthBeats) continue;
+                        // cheap rejection in beats, before the (non-trivial) beat -> frame conversion: the note neither starts nor ends in this block
+                        if (!jump) {
+                            const double nb = rg.start + n.start, ne = std::min(nb + n.length, regEnd);
+                            const bool startsHere = nb >= bLo && nb <= bHi, endsHere = ne >= bLo && ne <= bHi;
+                            if (!startsHere && !endsHere) continue;
+                        }
                         const i64 s = bf(rg.start + n.start);
                         i64 e = bf(std::min(rg.start + n.start + n.length, regEnd));
                         if (e <= s) e = s + 1;

@@ -126,6 +126,8 @@ Press `F1` in the program for the live sheet, or `Ctrl+K` to search. The table b
 | `Tab` | Tab to Next Transient |
 | `Shift+Tab` | Tab to Previous Transient |
 
+Trim Start to Playhead and Trim End to Playhead (audio regions) have no shortcut: use the buttons of the audio editor or `Ctrl+K`. The same goes for the MIDI channel of a track (`Ctrl+K`, "midi channel 5").
+
 ### MIDI
 | Shortcut | Command |
 | --- | --- |

@@ -1,7 +1,7 @@
 // MiniDAW - a lightweight Logic Pro-inspired digital audio workstation
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-// System sound backend: WASAPI (shared mode, event driven) on Windows. Other platforms have no backend and
+// System sound backend: WASAPI (shared mode, event driven) on Windows. Linux has AudioAlsa.cpp; other platforms have no backend and
 // use the silent device of Audio.cpp.
 #include "AudioBackends.h"
 
@@ -297,7 +297,7 @@ std::unique_ptr<AudioStream> openInput(const std::string& id, CaptureFn capture,
 
 }  // namespace platform::backend
 
-#else  // ------------------------------------------------------------------ platforms without a backend
+#elif !defined(__linux__) && !defined(__APPLE__)  // ---------------------------------------------- platforms without a backend (Linux: AudioAlsa.cpp)
 
 namespace platform::backend {
 bool hasSystemAudio() { return false; }

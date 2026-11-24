@@ -64,19 +64,19 @@ At the bottom of `Ui.h`: `kControlH=54`, `kToolbarH=32`, `kRulerH=26`, `kHeaderW
 | File | Role |
 | --- | --- |
 | `Draw.*` | `DrawList`: one vertex type (36 bytes), SDF rounded rectangles, lines, glyphs, clip batches. Applies the DPI scale and pixel-snaps corners |
-| `Text.*` | `Fonts`: a 1024x1024 glyph atlas and `FontSource` (built-in font, or GDI on Windows). A full atlas is handled by `consumeOverflow` |
+| `Text.*` | `Fonts`: a 1024x1024 glyph atlas and `FontSource` (built-in font, or GDI on Windows). A full atlas is handled by `consumeOverflow`; a per-frame time budget for new glyphs is `setFrameBudgetMs` (see *Glyph budget*) |
 | `SoftRaster.*` | A CPU renderer using the same formulas as `shaders/ui.frag`: used for tests and screenshots |
-| `Gui.*` | The immediate-mode toolkit: `interact`, `button`, `slider`, `knob`, `fader`, `textField`, `numberField`, `dropdown`, `menu`, `tooltip`; double-click detection (0.4 s, 5 px) |
+| `Gui.*` | The immediate-mode toolkit: `interact`, `button`, `slider`, `knob`, `fader`, `textField`, `numberField`, `dropdown`, `menu`, `tooltip`; double-click detection (0.4 s, 5 px); IME composition (`setPreedit`, `imeCaret`) |
 | `Theme.h`, `Icons.h` | Colours and sizes; icons drawn from shapes |
 | `Studio.h` | The DAW screen class and all its state |
 | `Studio.cpp` | Frame loop, layout, menu bar, transport, status bar, palette (`Ctrl+K`), help (`F1`), shortcut routing |
 | `StudioArrange.cpp` | Ruler, track headers, lanes, regions, tools, drags, context menus, zoom, Tab to Transient, Ripple Delete, workspaces |
 | `StudioDock.cpp` | Mixer, devices, snapshots, inspector, browser |
-| `StudioEditors.cpp` | Piano roll (Logic / Ableton style), step sequencer, automation |
+| `StudioEditors.cpp` | Piano roll (Logic / Ableton style), step sequencer, automation, the audio editor (`drawAudioEditor`, `trimAtPlayhead`) |
 | `StudioDialogs.cpp` | The parameter-dialog engine, every `dlg*`, file operations, preferences |
 | `StudioCommands.cpp` | The command registry |
 | `VkRenderer.*` | The Vulkan backend (`vulkan-1.dll` is loaded at run time, so only the headers are needed to build) |
-| `VkMain.cpp` | The Win32 shell (window, input, GDI glyphs, audio / MIDI / plug-ins / settings) |
+| `VkMain.cpp` | The Win32 shell (window, input, GDI glyphs, IME messages, the device-list cache, audio / MIDI / plug-ins / settings) |
 | `shaders/ui.vert`, `ui.frag` | GLSL 450, compiled to `.spv` at build time and placed in `shaders/` next to the exe |
 
 ## Vertex format
@@ -87,6 +87,18 @@ Each frame `Studio` rebuilds the whole `DrawList` (about 10,000 vertices for a n
 
 ## The command registry
 Every function is a row in `StudioCommands.cpp` (`addCmd`): label, shortcut, an optional "enabled" condition and the action. The menus, the `Ctrl+K` palette, the `F1` sheet and the shortcut router all read the table. A label starting with `~` is a hidden alias that only the palette finds. Commands with an enabled condition may share a key (for example `Z` = typing octave / zoom to fit).
+
+## Glyph budget
+Rasterizing a glyph through GDI can take milliseconds (Windows font linking for Korean and Japanese), and a dialog or a tutorial page needs hundreds of new ones in one frame. `Fonts::setFrameBudgetMs(ms)` (8 in `VkMain.cpp`; 0 = off, the default, so the tests and the other UIs never skip anything) limits the time spent on new glyphs per frame. `VkMain` calls `beginFrame()` before each draw pass; a glyph over the budget is returned empty and **not cached**, `takePending()` becomes true and `renderFrame` marks the window dirty, so the next frame continues at once and the message loop is served in between. Placeholder glyphs have an estimated advance, so text may re-wrap for a frame or two; do not cache text widths anywhere (nothing does today).
+
+## IME
+`Gui::setPreedit(utf8)` is the text that the IME is composing. The focused `textField` draws it at the caret in the accent colour with an underline and moves the caret behind it; the real string only changes when the platform commits (`onText`). `Gui::imeCaret(x, y, h)` gives the caret in window coordinates (valid after a frame with a focused field) so `VkMain` can place the composition and candidate windows. In `VkMain.cpp`: `WM_IME_STARTCOMPOSITION` is swallowed (no system window), `WM_IME_COMPOSITION` delivers `GCS_RESULTSTR` through `onText` and `GCS_COMPSTR` through `setPreedit` (and does not call `DefWindowProc`, so no `WM_CHAR` duplicates). `syncIme` takes the input context away (`ImmAssociateContext(hwnd, nullptr)`) while `Gui::textFocused()` is false, so a keyboard in Hangul mode still sends real key events for shortcuts, and gives it back with `ImmAssociateContextEx(..., IACE_DEFAULT)`. A committed character and `Enter` can arrive in the same frame: `textField` inserts the pending text before it handles `Enter`.
+
+## Device lists
+`Host::audioDevices` / `Host::midiDevices` are called when Preferences opens, and enumeration can block for seconds. `VkMain` keeps a `DeviceCache` filled by a worker thread (`Host::refreshDevices`, started at the start and each time Preferences opens); the callbacks only read the cache, and `Host::devicesReady` is false until the first reading is done, in which case `Studio::dlgPreferences` shows a message instead of the dialog. A `Host` without these two optional callbacks (the tests) behaves as before.
+
+## The audio editor
+`Studio::drawAudioEditor` (Editor tab, audio region selected). State: `m_aeZoom` (1-64), `m_aeScroll` (the part of the region at the left edge), `m_aeFade` (the fade a handle drag is changing), `m_aeWave` (the waveform rectangle, `audioEditorWave()` for tests). Handles move the fade by the mouse delta, not to the mouse position, so grabbing does not jump and zoom needs no special case. A grab is its own undo step (`checkpoint()` once, then `setRegionAudio(..., undoStep = false)`). The playhead click, trim buttons and zoom use the same visible window (`s0`, `vis`).
 
 ## Translation
 `Studio::tr` looks the English original up in `core::TranslationTable`. New English text works at once; adding the four translations to `translations/*.tsv` is separate work.

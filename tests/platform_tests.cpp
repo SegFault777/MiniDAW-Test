@@ -11,6 +11,7 @@
 #include "../src/core/I18n.h"
 #include "../src/core/Session.h"
 #include "../src/platform/Audio.h"
+#include "../src/platform/AudioBackends.h"
 #include "../src/platform/Decode.h"
 #include "../src/platform/Midi.h"
 #include "../src/platform/Mp3Encode.h"
@@ -125,6 +126,34 @@ static void testDecode() {
     CHECK(s.trackCount() == 1 && s.snapshot()[0].regions[0].frames == 44100);
 }
 
+// The ALSA backend (Linux) against ALSA's own "null" device, which needs no sound card: the stream opens, asks for audio from its own
+// thread in whole periods of the size that was asked for, reports a status, and stops cleanly. A bad device name is an error, not a crash.
+static void testAlsaBackend() {
+#if defined(__linux__)
+    std::string err;
+    std::atomic<long long> frames{0};
+    std::atomic<int> calls{0}, biggest{0};
+    auto stream = platform::backend::openOutput("null", 256, [&](std::int16_t* out, int n) {
+        for (int i = 0; i < n * 2; ++i) out[i] = 0;
+        frames += n; ++calls; int b = biggest.load(); while (n > b && !biggest.compare_exchange_weak(b, n)) {}
+    }, &err);
+    if (!stream) { std::printf("alsa: skipped (%s)\n", err.c_str()); return; }   // no libasound on this machine
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    CHECK(calls > 2 && frames > 256);
+    CHECK(biggest.load() >= 64 && biggest.load() <= 256);               // a period is half of the 256 frames that were asked for
+    CHECK(!stream->failed() && stream->status().find("44100 Hz") != std::string::npos);
+    stream.reset();                                                        // the thread has stopped: no more calls
+    const int after = calls.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    CHECK(calls.load() == after);
+    std::string err2;
+    CHECK(platform::backend::openOutput("no-such-device-xyz", 256, [](std::int16_t*, int) {}, &err2) == nullptr && !err2.empty());
+    auto in = platform::backend::openInput("null", [&](const float*, int) {}, &err);
+    if (in) { std::this_thread::sleep_for(std::chrono::milliseconds(60)); CHECK(!in->failed()); }
+    std::printf("alsa null device: %d periods of up to %d frames in 150 ms\n", after, biggest.load());
+#endif
+}
+
 static void testI18n() {
     TranslationTable t;
     CHECK(t.parse("\xEF\xBB\xBF#name\tFran\xC3\xA7" "ais\r\n# comment\r\nHello\tBonjour\r\nTwo\\nLines\tDeux\\nlignes\r\nTab\\tx\tT\\\\y\r\n\r\nbad line without tab\r\n\tno key\r\nEmpty\t\r\n"));
@@ -165,7 +194,7 @@ static void testI18n() {
 }
 
 int main() {
-    testDevices(); testOutputStream(); testRecording(); testDecode(); testI18n();
+    testDevices(); testOutputStream(); testRecording(); testDecode(); testAlsaBackend(); testI18n();
     {   // MiniDAW plug-ins without Qt: scan a folder, create effects, process audio
         platform::scanNativePlugins({"/tmp/mdplugins", "/tmp/does-not-exist"});
         platform::scanNativePlugins({"/tmp/mdplugins"});   // a second scan must not list anything twice

@@ -47,10 +47,13 @@ All editing functions are in the **Functions** menu (Native) or the **Region / M
 | Strip Silence... | Cuts away the parts quieter than a threshold (dB). You set the minimum silence length and padding; the cut edges get a short fade. |
 | Detect Tempo... | Analyses the tempo and lets you choose *follow the project tempo* or *set the project tempo to this value*. |
 | Reverse Region | Plays backwards |
+| Trim Start to Playhead / Trim End to Playhead | Cuts the start or the end of the region at the playhead (Vulkan version; the audio keeps its place, the region only gets shorter). Not for stretched or transposed audio. See [the audio editor](vulkan-interface.md). |
 | Normalize Region | Raises the level until the loudest peak reaches the maximum. |
 | Measure Loudness | Reports the integrated loudness of the region in LUFS (ITU-R BS.1770 / EBU R128). |
 
 Strip Silence cannot be used on audio that has been stretched or transposed (Follow project tempo, Transpose).
+
+The **gain** and the **fade in / out** of an audio region are set in the inspector (sliders) or, in the Vulkan version, by dragging the fade handles in the [audio editor](vulkan-interface.md).
 
 ## Functions borrowed from other DAWs (v0.12, Vulkan version)
 | From | Function | What it does |
@@ -106,4 +109,4 @@ Select a Drummer region and open the **Drummer** tab.
 - **Bars**: region length
 
 ## Undo
-`Ctrl+Z` (undo), `Ctrl+Shift+Z` or `Ctrl+Y` (redo). Tempo and automation changes can be undone too.
+`Ctrl+Z` (undo), `Ctrl+Shift+Z` or `Ctrl+Y` (redo). Tempo and automation changes can be undone too. The last 60 steps are kept. A drag (a fade handle, or the gain and fade sliders of an audio region) is one step, not one per movement.

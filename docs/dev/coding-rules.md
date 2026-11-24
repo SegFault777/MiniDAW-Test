@@ -3,7 +3,7 @@
 ## General
 - C++20. Exceptions only at boundaries (reading files and the like); errors are returned as `bool` / `std::string* error`.
 - Follow the layer rules in [architecture.md](architecture.md). No UI or window code under `src/core`.
-- A `Session` method that changes the model calls **`checkpoint()` before the change** and `changed(...)` after it. If one gesture changes values many times (a drag), call `checkpoint()` **once at the start** and only change values afterwards. Note edits through `setRegionNotes` do not checkpoint, so call `checkpoint()` first.
+- A `Session` method that changes the model calls **`checkpoint()` before the change** and `changed(...)` after it. If one gesture changes values many times (a drag), call `checkpoint()` **once at the start** and only change values afterwards. If the caller cannot tell where a gesture starts (a slider that sets a value every frame), use `checkpointCoalesced(tag)`: a change with the same tag within 0.6 s joins the previous step. `setRegionAudio` has an `undoStep` argument for callers that did the checkpoint themselves. Note edits through `setRegionNotes` do not checkpoint, so call `checkpoint()` first.
 - Never call a UI object (`NativeUi`, `Studio`) from a thread other than the UI thread; pass results from other threads with `PostMessage`.
 - Inside the audio callback (`fillInt16`, `pushRecorded`) avoid memory allocation, file I/O and long locks.
 

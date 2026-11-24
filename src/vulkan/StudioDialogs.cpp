@@ -496,6 +496,9 @@ void Studio::dlgAbout() {
 }
 
 void Studio::dlgPreferences() {
+    // Reading the audio / MIDI device lists can take seconds (Bluetooth, virtual drivers): the host does it in the background, so the window never waits for it.
+    if (m_host.refreshDevices) m_host.refreshDevices();
+    if (m_host.devicesReady && !m_host.devicesReady()) { message("Looking for audio devices... open Preferences again in a moment."); return; }
     auto get = [&](const char* k, const std::string& def) { auto it = m_host.settings.find(k); return it == m_host.settings.end() ? def : it->second; };
     const auto outs = m_host.audioDevices ? m_host.audioDevices(false) : std::vector<std::pair<std::string, std::string>>{};
     const auto ins = m_host.audioDevices ? m_host.audioDevices(true) : std::vector<std::pair<std::string, std::string>>{};

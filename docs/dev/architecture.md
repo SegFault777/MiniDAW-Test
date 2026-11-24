@@ -61,6 +61,9 @@ MiniDAW moved from "a Qt program" to **"screens on top of an engine"**. There ar
 | `tests/` | All Qt-free tests (`run.sh`); `tests/mock/vulkan/` holds a fake `vulkan.h` for compile checks |
 | `tools/` | `gen_font.py` (generates the built-in font table) |
 
+## The project file
+A project is one JSON file (`ProjectIO.cpp`, `save` / `load`), with the audio next to it. The top-level `version` is `kProjectVersion` (**4** since v0.12; `Session::projectFileVersion()`). New optional fields (`group`, `snapshots`, `midiChannel`) are written only when they differ from the default and are ignored by older programs, which is why the number only moves when a new program should *warn*: `Session::loadedFromNewerVersion()` is true when the file's number is higher than the program's, and both UIs say that some settings may be missing. A file without `version` reads as 0 (very old). Raise `kProjectVersion` when a change would make an older program misread a file, not for every new optional field, and change the `projectFileVersion() == 4` check in `core_tests.cpp` with it.
+
 ## Data flow at a glance
 ```
 mouse / keys (Win32) -> NativeUi::mouseDown ... / Studio frame loop -> Session::setVolume / moveRegion / ...

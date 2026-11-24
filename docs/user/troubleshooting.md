@@ -21,6 +21,18 @@ You unplugged the audio device or Windows switched devices. Restart MiniDAW.
 - WAV, MP3, AAC/M4A, FLAC and WMA open. OGG may not open with the default Windows codecs.
 - Project files are `.mdaw`.
 
+## Preferences says "Looking for audio devices..."
+The program reads the audio and MIDI device lists in the background, because some drivers (Bluetooth, virtual audio cables) take seconds to answer. Open Preferences again after a moment. If it keeps saying so, unplug or disable the device that hangs (a Bluetooth headset that is switched off is a common one) and try again.
+
+## Preferences or the tutorial open slowly, and Korean or Japanese text appears a little at a time
+The first time such a window shows many characters that were never drawn before, the program prepares only a few of them per frame so that the window keeps answering. The text fills in within a moment and stays prepared until you close the program. If a window freezes for seconds instead, please report it with the Windows version and the language you use.
+
+## Shortcuts do not work while the Korean (Hangul) keyboard is on (Vulkan)
+Shortcuts work in Hangul mode whenever no text field has the focus. Inside a text field the IME is on on purpose, so that you can type Korean: finish with `Enter` (keeps what you typed) or `Esc` (cancels the edit), or click outside, and the shortcuts are back. If they do not work even then, report it with the name of your IME.
+
+## "Opened a project saved by a newer MiniDAW"
+The project was saved by a newer version than the one you run. It opens with everything this version knows, and the settings it does not know (for example features added later) are left out. Do not save over the original: use **Save As...** and keep the file of the newer version.
+
 ## The program closed strangely
 Start it again: it offers to restore the autosaved project. Save it after restoring.
 If the problem repeats, delete `native-settings.ini` / `vulkan-settings.ini` in `%LOCALAPPDATA%\MiniDAW` (portable: in `data`) - this resets the settings - and try again.

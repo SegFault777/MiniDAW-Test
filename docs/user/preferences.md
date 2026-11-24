@@ -13,9 +13,12 @@
 | Autosave every | Autosave interval in minutes. 0 switches it off. Default 2. |
 | Loops folder | The loops folder the browser looks in |
 | VST3 folders | VST3 search folders (separated by `;`). Empty uses the default folders. |
-| Interface scale (Vulkan) | 0.75 to 2.0 times on top of the Windows display scale. |
+| Interface scale (Vulkan) | 0.75 to 2.0 times on top of the Windows display scale. Needs a restart. |
+| Icon style (Vulkan) | Material Symbols Outlined, Rounded, Sharp or the Classic icons. See [Icons](icons.md). |
 | Rescan plug-ins | Scan for plug-ins again |
 | Play Test Tone | A short tone to check the output device |
+
+The lists of audio and MIDI devices are read in the background (at the start and again each time Preferences opens). If Preferences answers *Looking for audio devices...* you opened it before the first reading was done: open it again after a moment. A device you plugged in just now shows up the next time you open Preferences.
 
 Settings are stored in `native-settings.ini` (Native) or `vulkan-settings.ini` (Vulkan) in `%LOCALAPPDATA%\MiniDAW` - or in the `data` folder of a **portable edition** - together with the five most recent projects.
 

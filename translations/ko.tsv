@@ -777,6 +777,22 @@ MIDI Channel	MIDI 채널
 Channel	채널
 The channel of this track in an exported MIDI file.	내보낸 MIDI 파일에서 이 트랙이 쓸 채널입니다.
 Opened a project saved by a newer MiniDAW: some settings may be missing.	새 버전의 MiniDAW로 저장한 프로젝트를 열었습니다. 일부 설정이 빠졌을 수 있습니다.
+Preferences and handy extras	환경 설정과 편리한 기능
+Preferences (Ctrl+,) chooses the audio output and input, the buffer size, the language, the interface scale and the icon style. A smaller buffer lowers the delay, a larger one is safer on a slow computer.	환경 설정(Ctrl+,)에서 오디오 출력과 입력, 버퍼 크기, 언어, 화면 배율, 아이콘 스타일을 고릅니다. 버퍼가 작을수록 지연이 줄고, 클수록 느린 컴퓨터에서 더 안전합니다.
+For another program you can choose the MIDI channel of an instrument track: select the track and use MIDI Ch in the inspector. Auto numbers the channels for you, and the drums always use channel 10.	다른 프로그램에서 쓰려면 악기 트랙의 MIDI 채널을 고를 수 있습니다. 트랙을 선택하고 인스펙터의 MIDI 채널을 쓰세요. 자동은 채널을 알아서 매기고, 드럼은 항상 10번 채널을 씁니다.
+The layout of the window is remembered for the next start. Ctrl+K finds any command by name, also the ones that have no menu entry.	창 배치는 다음 실행 때도 기억됩니다. Ctrl+K는 메뉴에 없는 명령까지 이름으로 찾아 줍니다.
+Looking for audio devices... open Preferences again in a moment.	오디오 장치를 찾는 중입니다... 잠시 후 환경 설정을 다시 여세요.
+Drag the round handles to set the fades. Double-click a handle to remove its fade. Click the waveform to move the playhead. Ctrl + wheel zooms, the wheel scrolls.	둥근 핸들을 끌어 페이드를 조절하세요. 핸들을 더블클릭하면 해당 페이드가 없어집니다. 파형을 클릭하면 재생 위치가 이동합니다. Ctrl+휠은 확대/축소, 휠은 스크롤입니다.
+Zoom in (Ctrl + wheel)	확대 (Ctrl+휠)
+Zoom out (Ctrl + wheel)	축소 (Ctrl+휠)
+Trim Start to Playhead	시작을 재생 위치에서 자르기
+Trim End to Playhead	끝을 재생 위치에서 자르기
+Trim Start	시작 자르기
+Trim End	끝 자르기
+Cut the start of the region at the playhead	리전의 시작을 재생 위치에서 자릅니다
+Cut the end of the region at the playhead	리전의 끝을 재생 위치에서 자릅니다
+Stretched or transposed audio cannot be trimmed here.	늘이거나 음정을 바꾼 오디오는 여기서 자를 수 없습니다.
+Put the playhead inside the audio region first.	먼저 재생 위치를 오디오 리전 안에 두세요.
 # Tutorial
 Mixer groups	믹서 그룹
 Bringing files in	파일 가져오기
@@ -790,7 +806,7 @@ A Logic Pro project is a folder ending in .logicx: File > Import Logic Pro Proje
 Bounce / Export Audio (Ctrl+B) writes WAV, AIFF or MP3 from 44.1 to 96 kHz. MP3 files get title, artist and album tags.	바운스 / 오디오 내보내기(Ctrl+B)는 44.1~96 kHz의 WAV, AIFF, MP3를 만듭니다. MP3에는 제목, 아티스트, 앨범 태그가 들어갑니다.
 Tick One file for every track to export stems. All files start at the same point and have the same length, so they line up at bar 1 in Logic Pro, Ableton Live or Cubase.	트랙마다 파일 하나를 체크하면 스템을 내보냅니다. 모든 파일의 시작점과 길이가 같아서 Logic Pro, Ableton Live, Cubase에서 1마디에 맞춰 놓으면 됩니다.
 Switch off Stems: keep master volume and limiter when the other program should do its own master processing. File > Export MIDI File also writes your tempo map, time signatures and markers.	다른 프로그램에서 마스터 처리를 직접 하려면 스템: 마스터 볼륨과 리미터 포함을 끄세요. 파일 > MIDI 파일 내보내기는 템포 맵, 박자, 마커도 함께 씁니다.
-This tutorial has 18 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	이 튜토리얼은 짧은 18페이지로 되어 있습니다. 다음/이전 버튼이나 왼쪽·오른쪽 화살표 키를 쓰세요. Esc로 닫을 수 있고, 도움말 > 튜토리얼에서 언제든 다시 열 수 있습니다.
+This tutorial has 19 short pages. Use the Next and Back buttons or the Left and Right arrow keys. Esc closes it, and you can open it again any time from Help > Tutorial.	이 튜토리얼은 짧은 19페이지로 되어 있습니다. 다음/이전 버튼이나 왼쪽·오른쪽 화살표 키를 쓰세요. Esc로 닫을 수 있고, 도움말 > 튜토리얼에서 언제든 다시 열 수 있습니다.
 Welcome to MiniDAW	MiniDAW에 오신 것을 환영합니다
 MiniDAW is a light, fast music studio: record, sequence, edit and mix in one window.	MiniDAW는 가볍고 빠른 음악 스튜디오입니다. 한 창에서 녹음하고, 시퀀싱하고, 편집하고, 믹스하세요.
 You do not need to remember anything: Ctrl+K opens a palette that finds every command by name.	외울 필요는 없습니다. Ctrl+K를 누르면 이름으로 모든 명령을 찾아 주는 팔레트가 열립니다.

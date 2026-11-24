@@ -261,25 +261,25 @@ int main(int argc, char** argv) {
         CHECK(st.runCommand("Show Mixer"));
     }
 
-    // ---- Help > Tutorial: 18 pages, keys and buttons, "Try it"
+    // ---- Help > Tutorial: 19 pages, keys and buttons, "Try it"
     {
-        CHECK(Studio::tutorialPageCount() == 18);
+        CHECK(Studio::tutorialPageCount() == 19);
         CHECK(st.runCommand("Tutorial..."));
         r.frame(2);
         CHECK(st.tutorialOpen() && st.tutorialPage() == 0);
         r.shot("/tmp/vk_tutorial1.ppm");
-        for (int i = 1; i < 18; ++i) { r.key(KeyRight); r.frame(1); CHECK(st.tutorialPage() == i); if (i == 8) r.shot("/tmp/vk_tutorial9.ppm"); if (i == 14) r.shot("/tmp/vk_tutorial_groups.ppm"); if (i == 15) r.shot("/tmp/vk_tutorial_import.ppm"); if (i == 16) r.shot("/tmp/vk_tutorial_export.ppm"); }
-        r.key(KeyRight); CHECK(st.tutorialPage() == 17);   // stays on the last page
+        for (int i = 1; i < 19; ++i) { r.key(KeyRight); r.frame(1); CHECK(st.tutorialPage() == i); if (i == 8) r.shot("/tmp/vk_tutorial9.ppm"); if (i == 14) r.shot("/tmp/vk_tutorial_groups.ppm"); if (i == 15) r.shot("/tmp/vk_tutorial_import.ppm"); if (i == 16) r.shot("/tmp/vk_tutorial_export.ppm"); if (i == 17) r.shot("/tmp/vk_tutorial_extras.ppm"); }
+        r.key(KeyRight); CHECK(st.tutorialPage() == 18);   // stays on the last page
         r.shot("/tmp/vk_tutorial18.ppm");
-        r.key(KeyLeft); CHECK(st.tutorialPage() == 16);
+        r.key(KeyLeft); CHECK(st.tutorialPage() == 17);
         // the buttons: Back / Next are at the bottom of the centred panel
         const float pw = std::min(680.f, r.W - 40), ph = std::min(470.f, r.H - 40);
         const float px = (r.W - pw) / 2, py = (r.H - ph) / 2;
         const float btnY = py + ph - 44 + 15;
         r.click(px + pw - 24 - 55, btnY); r.wait(1.0);
-        CHECK(st.tutorialPage() == 17);
+        CHECK(st.tutorialPage() == 18);
         r.click(px + 24 + 48, btnY); r.wait(1.0);
-        CHECK(st.tutorialPage() == 16);
+        CHECK(st.tutorialPage() == 17);
         r.key(KeyEscape); r.frame(1);
         CHECK(!st.tutorialOpen());
         // "Try it" on the Drummer page closes the tutorial and opens the Drummer tab
@@ -494,6 +494,64 @@ int main(int argc, char** argv) {
         while (pending && frames < 300) { pending = frameY(); ++frames; }
         CHECK(!pending && frames > 3);
         softRender(dly, *fy, theme::bg0).savePpm("/tmp/vk_tut_done.ppm");
+    }
+
+    // ---- IME composition (Korean typing): the text being composed is shown at the caret, joins the text on commit, and the last syllable is not lost on Enter
+    {
+        Gui gi; DrawList dli; auto fi = std::make_shared<Fonts>(makeBuiltinFontSource());
+        std::string str = "ab";
+        double ti = 1.0;
+        const Rect fr{20, 20, 300, 26};
+        auto frameI = [&] { dli.begin(400, 200, 1.f, fi.get()); gi.beginFrame(dli, ti); const bool sub = gi.textField(gi.id("imefield"), fr, str); gi.endFrame(); ti += 0.05; return sub; };
+        float x0 = 0, y0 = 0, h0 = 0, x1 = 0, y1 = 0, h1 = 0;
+        frameI();
+        CHECK(!gi.imeCaret(x0, y0, h0));                       // no focused text field: nothing to place the IME windows at
+        gi.setFocus(gi.id("imefield")); frameI(); gi.onKey(KeyEnd, 0, true, false); frameI(); frameI();
+        CHECK(gi.textFocused() && gi.imeCaret(x0, y0, h0) && h0 > 8);
+        softRender(dli, *fi, theme::bg0).savePpm("/tmp/vk_ime_1_focused.ppm");
+        gi.setPreedit("cd"); frameI();
+        softRender(dli, *fi, theme::bg0).savePpm("/tmp/vk_ime_2_composing.ppm");
+        CHECK(gi.imeCaret(x1, y1, h1) && std::fabs((x1 - x0) - dli.textWidth("cd", theme::normal)) < 1.5f);   // the caret moves behind the composition
+        CHECK(str == "ab" && gi.preedit() == "cd");            // the text itself is untouched until the IME commits
+        gi.onText("cd"); gi.setPreedit({}); frameI();
+        softRender(dli, *fi, theme::bg0).savePpm("/tmp/vk_ime_3_committed.ppm");
+        CHECK(str == "abcd");
+        float x2 = 0, y2 = 0, h2 = 0;
+        CHECK(gi.imeCaret(x2, y2, h2) && std::fabs(x2 - x1) < 1.5f);
+        gi.setPreedit("x"); frameI(); gi.setPreedit({}); frameI();   // a canceled composition leaves nothing behind
+        CHECK(str == "abcd" && gi.preedit().empty());
+        gi.onText("e"); gi.onKey(KeyEnter, 0, true, false);    // the last syllable and Enter arrive in the same frame
+        CHECK(frameI() && str == "abcde");
+        frameI();
+        CHECK(!gi.imeCaret(x0, y0, h0) && !gi.textFocused());  // Enter ended the editing
+    }
+
+    // ---- Preferences never waits for the device lists: they come from a cache that the host fills in the background
+    {
+        core::Session sz;
+        Host hz;
+        bool ready = false;
+        int refreshes = 0, deviceCalls = 0;
+        hz.devicesReady = [&] { return ready; };
+        hz.refreshDevices = [&] { ++refreshes; };
+        hz.audioDevices = [&](bool) { ++deviceCalls; return std::vector<std::pair<std::string, std::string>>{{"id1", "Speakers"}}; };
+        hz.midiDevices = [&] { ++deviceCalls; return std::vector<std::string>{"Keys"}; };
+        Studio stz(sz, hz);
+        Gui gz; DrawList dlz; auto fz = std::make_shared<Fonts>(makeBuiltinFontSource());
+        double tz = 1.0;
+        auto frameZ = [&] { fz->beginFrame(); dlz.begin(1440, 900, 1.0f, fz.get()); gz.beginFrame(dlz, tz); stz.frame(gz, tz); gz.endFrame(); tz += 0.05; };
+        frameZ(); frameZ();
+        CHECK(stz.runCommand("Preferences...")); frameZ();
+        CHECK(!stz.dialogOpen() && refreshes == 1 && deviceCalls == 0);       // the lists are not there yet: no dialog, no waiting
+        CHECK(stz.toastText().find("Looking for audio devices") != std::string::npos);
+        softRender(dlz, *fz, theme::bg0).savePpm("/tmp/vk_prefs_1_waiting.ppm");
+        ready = true;
+        CHECK(stz.runCommand("Preferences...")); frameZ();
+        CHECK(stz.dialogOpen() && refreshes == 2 && deviceCalls == 3);         // the cached lists are used (output, input, MIDI)
+        softRender(dlz, *fz, theme::bg0).savePpm("/tmp/vk_prefs_2_open.ppm");
+        gz.onKey(KeyEscape, 0, true, false); frameZ(); frameZ();
+        CHECK(!stz.dialogOpen());
+        softRender(dlz, *fz, theme::bg0).savePpm("/tmp/vk_prefs_3_closed.ppm");
     }
 
     // ---- MIDI channel of a track (for MIDI export): inspector row, palette commands
@@ -915,6 +973,82 @@ int main(int argc, char** argv) {
         std::printf("smoke-ran %d commands of %zu\n", ran, st.commands().size());
         CHECK(ran > 60);
     }
+    // ---- audio editor: waveform of an audio region in the Editor tab, fade handles that can be dragged
+    {
+        Rig ra;   // its own project and window: the Editor tab changes the layout
+        Session& sa = ra.s;
+        Studio& sta = *ra.st;
+        ra.frame(2);
+        sta.selectRegion(0, 0); ra.frame(2);
+        CHECK(sta.runCommand("Show Editor")); ra.frame(3);
+        const Rect w = sta.audioEditorWave();
+        CHECK(w.w > 200 && w.h > 60);
+        CHECK(sa.snapshot()[0].regions[0].fadeIn == 0 && sa.snapshot()[0].regions[0].fadeOut == 0);
+        ra.shot("/tmp/vk_audioedit_1.ppm");
+        const std::size_t undoBefore = sa.undoDepth();
+        const float hy = w.y + 6;
+        const float gx = w.x + 7;                                      // the handle of a fade of 0 sits at the left edge (7 px in)
+        ra.move(gx, hy); ra.frame(1);
+        ra.down(gx, hy);                                                // grab the fade-in handle ...
+        for (int i = 1; i <= 8; ++i) { ra.move(gx + w.w * 0.04f * float(i), hy); ra.frame(1); }   // ... and drag it right
+        ra.up(gx + w.w * 0.32f, hy);
+        const core::Region a = sa.snapshot()[0].regions[0];
+        const double secs = double(a.frames) / double(kSampleRate);
+        const double fadeSec = double(a.fadeIn) / double(kSampleRate);
+        CHECK(a.fadeIn > 0 && std::fabs(fadeSec / secs - 0.32) < 0.03);   // about 32 % of the region
+        CHECK(sa.undoDepth() == undoBefore + 1);                       // the whole drag is one undo step
+        ra.frame(2); ra.shot("/tmp/vk_audioedit_2.ppm");
+        const float ox = w.right() - 7;                                // the fade-out handle sits at the right edge
+        ra.move(ox, hy); ra.frame(1); ra.down(ox, hy);
+        for (int i = 1; i <= 5; ++i) { ra.move(ox - w.w * 0.05f * float(i), hy); ra.frame(1); }
+        ra.up(ox - w.w * 0.25f, hy);
+        const core::Region b = sa.snapshot()[0].regions[0];
+        CHECK(b.fadeOut > 0 && std::fabs(double(b.fadeOut) / double(b.frames) - 0.25) < 0.03 && b.fadeIn == a.fadeIn);
+        sa.undo(); CHECK(sa.snapshot()[0].regions[0].fadeOut == 0 && sa.snapshot()[0].regions[0].fadeIn == a.fadeIn);   // undo takes back the fade-out only
+        ra.frame(2); ra.shot("/tmp/vk_audioedit_3.ppm");
+        // a double-click on a handle removes its fade
+        const float fx = std::max(w.x + 7, w.x + float(double(a.fadeIn) / double(a.frames)) * w.w);
+        ra.move(fx, hy); ra.frame(1);
+        ra.down(fx, hy); ra.up(fx, hy); ra.down(fx, hy); ra.up(fx, hy);
+        CHECK(sa.snapshot()[0].regions[0].fadeIn == 0);
+        sa.undo();
+        // trim: a click in the waveform sets the playhead, Trim Start / Trim End cut the region there
+        {
+            const core::Region t0 = sa.snapshot()[0].regions[0];
+            const double beats = sa.regionBeats(t0);
+            ra.click(w.x + w.w * 0.25f, w.y + 60); ra.frame(2);
+            CHECK(std::fabs(sa.positionBeats() - (t0.start + beats * 0.25)) < beats * 0.02);   // the click moved the playhead
+            ra.click(w.right() + 16 - 332 + 42, w.y - 40); ra.frame(2);                          // Trim Start
+            const core::Region t1 = sa.snapshot()[0].regions[0];
+            CHECK(t1.offset > t0.offset && std::fabs(t1.start - sa.positionBeats()) < 0.01 && t1.frames < t0.frames);
+            ra.shot("/tmp/vk_audioedit_trim.ppm");
+            ra.click(w.x + w.w * 0.6f, w.y + 60); ra.frame(2);
+            ra.click(w.right() + 16 - 244 + 42, w.y - 40); ra.frame(2);                          // Trim End
+            const core::Region t2 = sa.snapshot()[0].regions[0];
+            CHECK(t2.frames < t1.frames && t2.offset == t1.offset && std::fabs(t2.start + sa.regionBeats(t2) - sa.positionBeats()) < 0.02);
+            sa.undo(); sa.undo();
+            CHECK(sa.snapshot()[0].regions[0].offset == t0.offset && sa.snapshot()[0].regions[0].frames == t0.frames);
+            ra.frame(2);
+        }
+        // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
+        CHECK(sta.audioEditorZoom() == 1.0);
+        ra.click(w.right() + 16 - 392 + 12, w.y - 56 + 16); ra.frame(3);
+        CHECK(sta.audioEditorZoom() == 2.0);
+        ra.shot("/tmp/vk_audioedit_zoom.ppm");
+        const core::Region z0 = sa.snapshot()[0].regions[0];
+        const float hz = w.x + float((double(z0.fadeIn) / double(z0.frames) - 0.25) / 0.5) * w.w;   // the fade-in handle at zoom 2 (the view is centered: 25 % .. 75 % of the region)
+        ra.move(hz, hy); ra.frame(1); ra.down(hz, hy);
+        for (int i = 1; i <= 4; ++i) { ra.move(hz - w.w * 0.04f * float(i), hy); ra.frame(1); }
+        ra.up(hz - w.w * 0.16f, hy);
+        const core::Region z1 = sa.snapshot()[0].regions[0];
+        CHECK(std::fabs(double(z0.fadeIn - z1.fadeIn) / double(z1.frames) - 0.08) < 0.015);   // 16 % of the screen = 8 % of the region
+        ra.click(w.right() + 16 - 420 + 12, w.y - 56 + 16); ra.frame(3);
+        CHECK(sta.audioEditorZoom() == 1.0);
+        sa.undo();
+        sta.selectRegion(2, 0); ra.frame(3);                             // a MIDI region: the piano roll again, no audio editor
+        CHECK(sta.audioEditorWave().w == 0);
+    }
+
     // ---- a bigger session still draws fast enough: count vertices
     std::printf("tracks %zu verts %zu\n", st.tracks().size(), r.dl.vertices().size());
     // ---- icon style: classic drawing or Material Symbols (Outlined / Rounded / Sharp) from font files, chosen in Preferences

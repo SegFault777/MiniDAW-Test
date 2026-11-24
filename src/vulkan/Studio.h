@@ -34,6 +34,8 @@ struct Host {
     std::map<std::string, std::string> settings;
     std::function<std::vector<std::pair<std::string, std::string>>(bool input)> audioDevices;   // (id, name); id "" = system default
     std::function<std::vector<std::string>()> midiDevices;
+    std::function<bool()> devicesReady;     // optional: false while the audio / MIDI device lists are still being read in the background
+    std::function<void()> refreshDevices;   // optional: read the lists again in the background
     std::function<std::vector<PluginEntry>()> plugins;
     std::function<void()> rescanPlugins;
     std::function<bool(const std::shared_ptr<dsp::ParamSet>&)> openPluginEditor;
@@ -135,6 +137,8 @@ public:
     void acceptDialog() { if (m_dlg.open) finishDialog(true); }
     Rect arrangementRect() const { return m_rArr; }
     Rect dockRect() const { return m_rDock; }
+    double audioEditorZoom() const { return m_aeZoom; }
+    Rect audioEditorWave() const { return m_aeWave; }   // the waveform area of the audio editor (empty when it is not shown)
     int fullSnapshotCount() const { return m_fullSnapshots; }
     /// The layout the user arranged (panels, sizes, zoom, snap...): saved between sessions through Host::storeSettings.
     std::map<std::string, std::string> layoutSettings() const;
@@ -234,6 +238,8 @@ private:
 
     // ---------------------------------------------------------------- editors (StudioEditors.cpp)
     void drawEditor(const Rect& r);
+    void trimAtPlayhead(bool start);   // Region > Trim Start / End to Playhead (audio regions)
+    void drawAudioEditor(const Rect& r);   // waveform of the selected audio region with draggable fade handles
     void drawPianoRoll(const Rect& r);
     void drawSteps(const Rect& r);
     void drawAutomation(const Rect& r);
@@ -286,6 +292,10 @@ private:
     bool m_quit = false;
 
     // layout
+    Rect m_aeWave;
+    double m_aeZoom = 1, m_aeScroll = 0;   // the audio editor shows 1 / m_aeZoom of the region, starting at m_aeScroll (0..1)
+    int m_aeKey = -1;
+    double m_aeFade = 0;   // the fade (frames) that an audio editor handle drag is changing
     Rect m_rOverview, m_rMenu, m_rTransport, m_rStatus, m_rBrowser, m_rInspector, m_rDock, m_rArr, m_rRuler, m_rHeaders, m_rLanes, m_rBody;
     float m_browserW = 240, m_inspectorW = 264, m_dockH = 360, m_headerW = 216, m_trackH = 72;
     bool m_showBrowser = true, m_showInspector = true, m_showDock = true;

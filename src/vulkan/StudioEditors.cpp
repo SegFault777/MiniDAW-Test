@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include "../core/MidiOps.h"
+#include "../dsp/AudioOps.h"
 #include "Icons.h"
 #include "Studio.h"
 #include "Theme.h"
@@ -32,10 +33,178 @@ void Studio::auditionNote(int track, int pitch) {
 
 void Studio::drawEditor(const Rect& r) {
     DrawList& dl = *m_dl;
+    m_aeWave = Rect{};
     if (hasMidiRegion()) { drawPianoRoll(r); return; }
     if (m_selTrack >= 0 && m_selTrack < int(m_tracks.size()) && m_tracks[size_t(m_selTrack)].type == core::TrackType::Drums) { drawSteps(r); return; }
     if (hasRegion() && region()->drummer) { drawPianoRoll(r); return; }
+    if (hasAudioRegion() && region()->audio && region()->frames > 0) { drawAudioEditor(r); return; }
     dl.textIn(r, tr("Select a MIDI region to edit its notes - or double-click an instrument lane to create one."), textMute, normal, Align::Center);
+}
+
+// ------------------------------------------------------------------------------------------------------ audio editor
+// The whole selected audio region as a waveform: a time ruler, the fade-in and fade-out curves with a handle each (drag to change, double-click
+// to remove), the playhead, a click moves the playhead there. Gain, Normalize and Reverse are the same as in the inspector.
+
+void Studio::trimAtPlayhead(bool start) {
+    if (!hasAudioRegion()) return;
+    const bool ok = start ? m_s.trimRegionStart(m_selTrack, m_selRegion, m_s.positionBeats()) : m_s.trimRegionEnd(m_selTrack, m_selRegion, m_s.positionBeats());
+    if (!ok) message(region()->flexed() ? "Stretched or transposed audio cannot be trimmed here." : "Put the playhead inside the audio region first.");
+    else m_modelDirty = true;
+}
+
+void Studio::drawAudioEditor(const Rect& r) {
+    Gui& g = *m_g;
+    DrawList& dl = *m_dl;
+    const core::Region& rg = *region();
+    const int ti = m_selTrack, ri = m_selRegion;
+    const core::Track& trk = m_tracks[size_t(ti)];
+    const Color col = trackCol(trk);
+    const double sr = double(::kSampleRate);
+    const double frames = double(rg.frames);
+
+    // ---- header: what it is, the numbers, two actions
+    dl.rect({r.x, r.y, r.w, 32}, bg2);
+    dl.hline(r.x, r.right(), r.y + 31, line);
+    char b[160];
+    std::snprintf(b, sizeof b, "%.2f s   %s %+.1f dB   %s %.0f ms   %s %.0f ms", frames / sr, tr("Gain").c_str(), double(rg.gainDb), tr("Fade In").c_str(),
+                  double(rg.fadeIn) * 1000.0 / sr, tr("Fade Out").c_str(), double(rg.fadeOut) * 1000.0 / sr);
+    dl.textIn({r.x + 12, r.y, r.w * 0.6f, 31}, rg.name.empty() ? tr("Audio") : rg.name, text, normal);
+    dl.textIn({r.x + 12 + std::min(r.w * 0.25f, 220.f), r.y, r.w * 0.6f, 31}, b, textDim, small);
+    if (g.button(id("ae-rev"), {r.right() - 80, r.y + 4, 72, 24}, "Reverse")) m_s.reverseRegion(ti, ri);
+    if (g.button(id("ae-norm"), {r.right() - 156, r.y + 4, 72, 24}, "Normalize")) m_s.normalizeRegion(ti, ri);
+    if (g.button(id("ae-tout"), {r.right() - 244, r.y + 4, 84, 24}, "Trim End")) trimAtPlayhead(false);
+    if (g.button(id("ae-tin"), {r.right() - 332, r.y + 4, 84, 24}, "Trim Start")) trimAtPlayhead(true);
+    g.tip(id("ae-tin"), "Cut the start of the region at the playhead");
+    g.tip(id("ae-tout"), "Cut the end of the region at the playhead");
+
+    // ---- layout
+    const Rect ruler{r.x + 16, r.y + 38, r.w - 32, 16};
+    const Rect wave{r.x + 16, ruler.bottom() + 2, r.w - 32, std::max(40.f, r.bottom() - ruler.bottom() - 14)};
+    m_aeWave = wave;
+    if (wave.w < 80 || wave.h < 40) return;
+    // ---- zoom and scroll: m_aeScroll is the part of the region (0..1) at the left edge, 1 / m_aeZoom of it is visible
+    if (const int key = ti * 100000 + ri; key != m_aeKey) { m_aeKey = key; m_aeZoom = 1.0; m_aeScroll = 0.0; }
+    auto zoomTo = [&](double z, double anchorX) {   // keeps the point under anchorX where it is
+        const double visOld = 1.0 / m_aeZoom, a = m_aeScroll + double(anchorX - wave.x) / double(wave.w) * visOld;
+        m_aeZoom = std::clamp(z, 1.0, 64.0);
+        const double visNew = 1.0 / m_aeZoom;
+        m_aeScroll = a - double(anchorX - wave.x) / double(wave.w) * visNew;
+    };
+    if (g.button(id("ae-zi"), {r.right() - 392, r.y + 4, 24, 24}, "+")) zoomTo(m_aeZoom * 2, wave.cx());
+    if (g.button(id("ae-zo"), {r.right() - 420, r.y + 4, 24, 24}, "-")) zoomTo(m_aeZoom / 2, wave.cx());
+    g.tip(id("ae-zi"), "Zoom in (Ctrl + wheel)");
+    g.tip(id("ae-zo"), "Zoom out (Ctrl + wheel)");
+    if (wave.contains(g.mouseX(), g.mouseY()) && g.wheelY() != 0) {
+        if (g.ctrl()) { zoomTo(m_aeZoom * (g.wheelY() > 0 ? 1.25 : 0.8), g.mouseX()); g.consumeWheel(); }
+        else if (m_aeZoom > 1.0) { m_aeScroll -= double(g.wheelY()) * 0.1 / m_aeZoom; g.consumeWheel(); }
+    }
+    const double vis = 1.0 / m_aeZoom;
+    m_aeScroll = std::clamp(m_aeScroll, 0.0, 1.0 - vis);
+    const double s0 = m_aeScroll;
+    dl.rrect(wave, 4, bg0);
+    dl.pushClip(wave);
+    const float cy = wave.cy(), amp = wave.h * 0.5f - 6;
+    dl.hline(wave.x, wave.right(), cy, line);
+
+    // ---- ruler: a tick every 0.1 / 0.2 / 0.5 / 1 / 2 / 5 / 10 ... seconds, at least 70 px apart
+    const double secs = frames / sr;
+    const double tSpan = secs * vis, t0 = secs * s0;   // the seconds that are visible
+    double stepS = 0.1;
+    for (const double cand : {0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 300.0}) { stepS = cand; if (cand / tSpan * wave.w >= 70.0) break; }
+    dl.popClip();
+    for (double t = std::ceil(t0 / stepS - 1e-9) * stepS; t <= t0 + tSpan + 1e-9; t += stepS) {
+        const float x = wave.x + float((t - t0) / tSpan) * wave.w;
+        dl.vline(x, ruler.y + 10, ruler.bottom(), line);
+        const double tl = std::fabs(t) < 1e-9 ? 0.0 : t;   // never "-0 s"
+        std::snprintf(b, sizeof b, stepS < 0.1 ? "%.2f s" : stepS < 1 ? "%.1f s" : "%.0f s", tl);
+        dl.text(x + 3, ruler.y, b, textMute, small);
+    }
+    dl.pushClip(wave);
+
+    // ---- waveform: dim = the audio itself, bright = what is heard (gain and fades applied)
+    const auto& peaks = rg.audio->peaks;
+    const float gainLin = std::pow(10.f, rg.gainDb / 20.f);
+    const Color dim = scaleAlpha(col, 0.27f), lit = lighten(col, 0.35f);
+    for (int px = 0; px < int(wave.w); ++px) {
+        const double fa = s0 + double(px) / wave.w * vis, fb = s0 + double(px + 1) / wave.w * vis;   // the part of the region under this pixel column
+        const double f0 = double(rg.offset) + fa * frames, f1 = double(rg.offset) + fb * frames;
+        size_t i0 = size_t(std::max(0.0, f0) / ::kPeakStride), i1 = size_t(std::max(0.0, f1) / ::kPeakStride);
+        if (i0 >= peaks.size()) break;
+        i1 = std::min(i1, peaks.size() - 1);
+        float pk = 0;
+        for (size_t i = i0; i <= i1; ++i) pk = std::max(pk, peaks[i]);
+        const float shape = std::pow(std::min(pk, 1.f), 0.8f);
+        const float env = dsp::fadeGain(std::int64_t((fa + fb) * 0.5 * frames), rg.frames, rg.fadeIn, rg.fadeOut);
+        const float full = std::min(amp, shape * amp), heard = std::min(amp, shape * amp * gainLin * env);
+        if (full > 0.3f) dl.rect({wave.x + float(px), cy - full, 1, std::max(1.f, full * 2)}, dim);
+        if (heard > 0.3f) dl.rect({wave.x + float(px), cy - heard, 1, std::max(1.f, heard * 2)}, lit);
+    }
+
+    // ---- fade curves and their handles
+    const float fiW = float(std::min(double(rg.fadeIn), frames) / frames / vis) * wave.w, foW = float(std::min(double(rg.fadeOut), frames) / frames / vis) * wave.w;
+    const float x0 = wave.x - float(s0 / vis) * wave.w, x1 = wave.x + float((1.0 - s0) / vis) * wave.w;   // where the region starts and ends on the screen
+    const float topY = wave.y + 4, botY = wave.bottom() - 4;
+    auto curve = [&](float x0, float w, bool in) {
+        if (w < 1.f) return;
+        std::vector<Vec2> pts;
+        for (int k = 0; k <= 24; ++k) {
+            const float t = float(k) / 24.f;
+            const float gn = in ? dsp::fadeGain(std::int64_t(t * 1000), 1000, 1000, 0) : dsp::fadeGain(std::int64_t((1.f - t) * 1000), 1000, 0, 1000);
+            pts.push_back({x0 + t * w, botY - gn * (botY - topY)});
+        }
+        dl.polyline(pts, 1.5f, accent);
+        for (int k = 0; k < 24; ++k) {   // the part of the level that the fade takes away
+            const float xa = pts[size_t(k)].x, xb = pts[size_t(k) + 1].x;
+            dl.rect({xa, topY, std::max(1.f, xb - xa), (pts[size_t(k)].y + pts[size_t(k) + 1].y) * 0.5f - topY}, scaleAlpha(accent, 0.13f));
+        }
+    };
+    curve(x0, fiW, true);
+    curve(x1 - foW, foW, false);
+    const float inX = x0 + fiW, outX = x1 - foW;
+    float gain = rg.gainDb;
+    core::i64 fi = rg.fadeIn, fo = rg.fadeOut;
+    bool drag = false, first = false;
+    struct Handle { const char* name; float x; bool in; };
+    for (const Handle& h : {Handle{"ae-fi", inX, true}, Handle{"ae-fo", outX, false}}) {
+        if (h.x < wave.x - 1 || h.x > wave.right() + 1) continue;   // zoomed in: this end of the fade is out of view (scroll to it)
+        const float hx = std::clamp(h.x, wave.x + 7, wave.right() - 7);   // a handle at the very edge stays fully visible and can be grabbed
+        const Rect hit{hx - 9, topY - 7, 18, 18};
+        const Interact it = g.interact(id(h.name), hit);
+        const bool on = it.hovered || g.isActive(id(h.name));
+        dl.circle(hx, topY + 2, on ? 6.5f : 5.5f, on ? accent : mix(accent, bg0, 0.25f));
+        if (it.hovered || it.held) g.setCursor(Cursor::ResizeH);
+        if (it.doubleClicked) { if (h.in) fi = 0; else fo = 0; drag = true; first = true; }
+        else if (it.held) {
+            if (it.pressed) m_aeFade = double(h.in ? rg.fadeIn : rg.fadeOut);   // the drag moves the fade by what the mouse moves: no jump when grabbing
+            const core::i64 msF = core::i64(sr / 1000.0);
+            m_aeFade += double(h.in ? it.dx : -it.dx) / double(wave.w) * frames * vis;
+            m_aeFade = std::clamp(m_aeFade, 0.0, frames);
+            const core::i64 want = core::i64(std::llround(m_aeFade / double(msF))) * msF;   // whole milliseconds
+            if (h.in) fi = std::min<core::i64>(want, rg.frames - std::min<core::i64>(fo, rg.frames));
+            else fo = std::min<core::i64>(want, rg.frames - std::min<core::i64>(fi, rg.frames));
+            fi = std::max<core::i64>(fi, 0); fo = std::max<core::i64>(fo, 0);
+            drag = true; first = it.pressed;
+        }
+        if (it.pressed) first = true;
+    }
+    if (drag && (fi != rg.fadeIn || fo != rg.fadeOut || first)) {
+        if (first) m_s.checkpoint();   // every grab of a handle is an undo step of its own, even right after another one
+        m_s.setRegionAudio(ti, ri, gain, fi, fo, false);
+    }
+
+    // ---- the playhead, and a click in the waveform moves it
+    const double beats = m_s.regionBeats(rg);
+    const double pos = m_s.positionBeats();
+    if (pos >= rg.start && pos <= rg.start + beats && beats > 0) {
+        const float px = wave.x + float(((pos - rg.start) / beats - s0) / vis) * wave.w;
+        if (px >= wave.x && px <= wave.right()) dl.rect({px, wave.y, 1.5f, wave.h}, rgb(0xff, 0xd0, 0x40));
+    }
+    const Rect seekArea{wave.x, wave.y + 14, wave.w, wave.h - 14};
+    const Interact sk = g.interact(id("ae-seek"), seekArea, false);
+    if (sk.hovered) g.setCursor(Cursor::IBeam);
+    if (sk.pressed && beats > 0) m_s.seekBeats(rg.start + std::clamp(s0 + double(sk.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * beats);
+    dl.popClip();
+    dl.textIn({wave.x, wave.bottom() + 1, wave.w, 12}, tr("Drag the round handles to set the fades. Double-click a handle to remove its fade. Click the waveform to move the playhead. Ctrl + wheel zooms, the wheel scrolls."), textMute, small);
 }
 
 // --------------------------------------------------------------------------------------------------------- piano roll

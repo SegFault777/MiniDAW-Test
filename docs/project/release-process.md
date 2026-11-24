@@ -6,6 +6,7 @@
 - [ ] The latest CI run on `main` is green for all four jobs (`tests`, `native`, `vulkan`, `qt`)
 - [ ] New English text is in the four `translations/*.tsv`
 - [ ] The documents (`docs/user`, `docs/dev`) match the changed behaviour
+- [ ] If the project file format changed in a way that older programs would misread, `kProjectVersion` (`src/core/ProjectIO.cpp`) is raised (see [architecture](../dev/architecture.md))
 - [ ] The Vulkan interface has been started on a real GPU at least once for this release, and its screens were compared with the screenshots of `tests/vulkan_tests`
 
 ## 2. Raise the version

@@ -4,6 +4,7 @@
 #include "Synth.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "Effects.h"  // kSampleRate
 
@@ -19,19 +20,28 @@ inline double polyBlep(double t, double dt) {
     return 0.0;
 }
 
+/// sin(2 pi ph) for ph in [0, 1): folded into [-pi/2, pi/2] and a degree-9 polynomial; the error is below 4e-6 (-108 dB), about five times faster
+/// than std::sin on doubles, which was the most expensive thing in the per-sample loop.
+inline float sinTurns(double ph) {
+    float t = float(ph - 0.5) * 6.2831853f;   // -sin(2 pi ph) = sin(t), t in [-pi, pi)
+    t = t > 1.5707963f ? 3.1415927f - t : (t < -1.5707963f ? -3.1415927f - t : t);
+    const float t2 = t * t;
+    return -(t * (1.f + t2 * (-0.16666667f + t2 * (0.0083333310f + t2 * (-0.00019840874f + t2 * 2.7525562e-6f)))));
+}
+
 /// Waveforms: 0 sine, 1 saw, 2 square, 3 triangle.
-inline double oscillator(int wave, double ph, double dt) {
-    switch (wave) {
-    case 0: return std::sin(kTwoPi * ph);
-    case 1: return 2.0 * ph - 1.0 - polyBlep(ph, dt);
-    case 2: {
+template <int Wave>
+inline double oscillator(double ph, double dt) {
+    if constexpr (Wave == 0) return double(sinTurns(ph));
+    else if constexpr (Wave == 1) return 2.0 * ph - 1.0 - polyBlep(ph, dt);
+    else if constexpr (Wave == 2) {
         double v = ph < 0.5 ? 1.0 : -1.0;
         v += polyBlep(ph, dt);
-        v -= polyBlep(std::fmod(ph + 0.5, 1.0), dt);
+        double p2 = ph + 0.5;   // (ph + 0.5) mod 1, without the library call
+        if (p2 >= 1.0) p2 -= 1.0;
+        v -= polyBlep(p2, dt);
         return v;
-    }
-    default: return 2.0 * std::fabs(2.0 * ph - 1.0) - 1.0;
-    }
+    } else return 2.0 * std::fabs(2.0 * ph - 1.0) - 1.0;
 }
 
 // Parameter order: wave1 wave2 mix detune sub cutoff res envAmt fltDecay A D S R volume
@@ -116,56 +126,77 @@ void Synth::allNotesOff() {
         if (v.active) releaseVoice(v.env, v.stage, v.gate, v.relStep, 0.005f);
 }
 
-void Synth::render(float* io, int frames) {
-    const float sr = kSampleRate;
-    const int w1 = int(pW1->get()), w2 = int(pW2->get());
-    const float mix = pMix->get(), sub = pSub->get(), cutoff = pCut->get(), res = pRes->get();
-    const float envAmt = pEnv->get(), vol = pVol->get(), sus = pS->get();
-    const float atkStep = 1.f / (pA->get() * sr), decStep = (1.f - sus) / (pD->get() * sr);
-    const float fCoef = std::exp(-1.f / (pFDec->get() * sr));
-    const double detune = std::pow(2.0, double(pDet->get()) / 1200.0);
-    const float k = 2.f - 1.95f * res;  // SVF damping
+namespace {
 
-    for (Voice& v : m_voices) {
-        if (!v.active) continue;
-        const double dt1 = v.freq / sr, dt2 = v.freq * detune / sr, dtSub = v.freq * 0.5 / sr;
-        float a1 = 0, a2 = 0, a3 = 0;
-        for (int i = 0; i < frames; ++i) {
-            switch (v.stage) {
-            case 0: v.env += atkStep; if (v.env >= 1.f) { v.env = 1.f; v.stage = 1; } break;
-            case 1: v.env -= decStep; if (v.env <= sus) { v.env = sus; v.stage = 2; } break;
-            case 2: v.env = sus; break;
-            default:
-                v.env -= v.relStep;
-                if (v.env <= 0.f) { v.active = false; v.env = 0.f; }
-                break;
-            }
-            if (!v.active) break;
-            v.fenv *= fCoef;
-            if ((i & 15) == 0) {  // refresh filter coefficients every 16 samples
-                const float fc = std::clamp(cutoff * std::pow(2.f, envAmt * 5.f * v.fenv), 20.f, 0.45f * sr);
-                const float g = std::tan(3.14159265f * fc / sr);
-                a1 = 1.f / (1.f + g * (g + k));
-                a2 = g * a1;
-                a3 = g * a2;
-            }
-            double o = oscillator(w1, v.ph1, dt1) * (1.0 - mix) + oscillator(w2, v.ph2, dt2) * mix;
-            o += sub * std::sin(kTwoPi * v.phSub);
-            v.ph1 += dt1; if (v.ph1 >= 1.0) v.ph1 -= 1.0;
-            v.ph2 += dt2; if (v.ph2 >= 1.0) v.ph2 -= 1.0;
-            v.phSub += dtSub; if (v.phSub >= 1.0) v.phSub -= 1.0;
+struct RenderParams {
+    float mix, sub, cutoff, envAmt, vol, sus, atkStep, decStep, fCoef, k, sr;
+    double detune;
+};
 
-            const float v3 = float(o) - v.ic2;
-            const float v1 = a1 * v.ic1 + a2 * v3;
-            const float v2 = v.ic2 + a2 * v.ic1 + a3 * v3;
-            v.ic1 = 2.f * v1 - v.ic1;
-            v.ic2 = 2.f * v2 - v.ic2;
-
-            const float out = v2 * v.env * v.vel * 0.25f * vol;
-            io[2 * i] += out;
-            io[2 * i + 1] += out;
+/// One voice for one block. The two waveforms are template arguments so that the switch is not inside the per-sample loop.
+template <int W1, int W2>
+void renderVoice(Synth::Voice& v, const RenderParams& p, float* io, int frames) {
+    const double dt1 = v.freq / p.sr, dt2 = v.freq * p.detune / p.sr, dtSub = v.freq * 0.5 / p.sr;
+    const bool useSub = p.sub > 0.f;
+    float a1 = 0, a2 = 0, a3 = 0;
+    for (int i = 0; i < frames; ++i) {
+        switch (v.stage) {
+        case 0: v.env += p.atkStep; if (v.env >= 1.f) { v.env = 1.f; v.stage = 1; } break;
+        case 1: v.env -= p.decStep; if (v.env <= p.sus) { v.env = p.sus; v.stage = 2; } break;
+        case 2: v.env = p.sus; break;
+        default:
+            v.env -= v.relStep;
+            if (v.env <= 0.f) { v.active = false; v.env = 0.f; }
+            break;
         }
+        if (!v.active) break;
+        v.fenv *= p.fCoef;
+        if ((i & 15) == 0) {  // refresh filter coefficients every 16 samples
+            const float fc = std::clamp(p.cutoff * std::exp2(p.envAmt * 5.f * v.fenv), 20.f, 0.45f * p.sr);
+            const float g = std::tan(3.14159265f * fc / p.sr);
+            a1 = 1.f / (1.f + g * (g + p.k));
+            a2 = g * a1;
+            a3 = g * a2;
+        }
+        double o = oscillator<W1>(v.ph1, dt1) * (1.0 - p.mix) + oscillator<W2>(v.ph2, dt2) * p.mix;
+        if (useSub) o += double(p.sub) * double(sinTurns(v.phSub));
+        v.ph1 += dt1; if (v.ph1 >= 1.0) v.ph1 -= 1.0;
+        v.ph2 += dt2; if (v.ph2 >= 1.0) v.ph2 -= 1.0;
+        v.phSub += dtSub; if (v.phSub >= 1.0) v.phSub -= 1.0;
+
+        const float v3 = float(o) - v.ic2;
+        const float v1 = a1 * v.ic1 + a2 * v3;
+        const float v2 = v.ic2 + a2 * v.ic1 + a3 * v3;
+        v.ic1 = 2.f * v1 - v.ic1;
+        v.ic2 = 2.f * v2 - v.ic2;
+
+        const float out = v2 * v.env * v.vel * 0.25f * p.vol;
+        io[2 * i] += out;
+        io[2 * i + 1] += out;
     }
+}
+
+using VoiceFn = void (*)(Synth::Voice&, const RenderParams&, float*, int);
+
+template <int W1>
+constexpr std::array<VoiceFn, 4> voiceRow() { return {renderVoice<W1, 0>, renderVoice<W1, 1>, renderVoice<W1, 2>, renderVoice<W1, 3>}; }
+
+}  // namespace
+
+void Synth::render(float* io, int frames) {
+    static constexpr std::array<std::array<VoiceFn, 4>, 4> table = {voiceRow<0>(), voiceRow<1>(), voiceRow<2>(), voiceRow<3>()};
+    RenderParams p{};
+    p.sr = kSampleRate;
+    const int w1 = std::clamp(int(pW1->get()), 0, 3), w2 = std::clamp(int(pW2->get()), 0, 3);
+    p.mix = pMix->get(); p.sub = pSub->get(); p.cutoff = pCut->get(); p.envAmt = pEnv->get(); p.vol = pVol->get(); p.sus = pS->get();
+    p.atkStep = 1.f / (pA->get() * p.sr);
+    p.decStep = (1.f - p.sus) / (pD->get() * p.sr);
+    p.fCoef = std::exp(-1.f / (pFDec->get() * p.sr));
+    p.detune = std::pow(2.0, double(pDet->get()) / 1200.0);
+    p.k = 2.f - 1.95f * pRes->get();  // SVF damping
+    const VoiceFn fn = table[size_t(w1)][size_t(w2)];
+    for (Voice& v : m_voices)
+        if (v.active) fn(v, p, io, frames);
 }
 
 }  // namespace dsp

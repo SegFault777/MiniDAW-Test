@@ -1613,6 +1613,78 @@ static void testMidiInterchange() {
     CHECK(mk.size() == 2 && mk[0].name == "Start" && mk[1].name == "Drop" && std::fabs(mk[1].beat - 8) < 1e-6);
 }
 
+static void testCoalescedUndo() {
+    Session a;
+    for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);
+    const std::string wavFile = makeWav("coalesce.wav", 440.f, kSampleRate);   // one second of audio
+    a.importAudio(wavFile, -1, 0);
+    int t = -1;
+    for (int i = 0; i < a.trackCount(); ++i) if (!a.snapshot()[size_t(i)].regions.empty() && !a.snapshot()[size_t(i)].regions[0].midi) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    const std::size_t before = a.undoDepth();
+    for (int i = 1; i <= 50; ++i) a.setRegionAudio(t, 0, float(i) * 0.1f, i * 10, i * 20);   // a slider drag: 50 changes in a few milliseconds
+    CHECK(a.undoDepth() == before + 1);                                                      // ... are one undo step
+    CHECK(std::fabs(a.snapshot()[size_t(t)].regions[0].gainDb - 5.f) < 1e-4f);
+    a.undo();
+    CHECK(a.snapshot()[size_t(t)].regions[0].gainDb == 0.f && a.snapshot()[size_t(t)].regions[0].fadeIn == 0);   // undo takes back the whole drag
+    a.redo();
+    CHECK(std::fabs(a.snapshot()[size_t(t)].regions[0].gainDb - 5.f) < 1e-4f);
+    a.undo();
+    a.setRegionAudio(t, 0, 1.f, 0, 0);                                                       // right after an undo: a new step again
+    CHECK(a.undoDepth() == before + 1);
+    a.setRegionMute(t, 0, true);                                                              // another kind of change ends the drag
+    a.setRegionAudio(t, 0, 2.f, 0, 0);
+    CHECK(a.undoDepth() == before + 3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    a.setRegionAudio(t, 0, 3.f, 0, 0);                                                       // a pause of more than 0.6 s: a new step
+    CHECK(a.undoDepth() == before + 4);
+    a.setRegionAudio(t, 0, 4.f, 0, 0, false);                                                // 'undoStep' false never makes one
+    CHECK(a.undoDepth() == before + 4);
+}
+
+static void testTrimAudioRegion() {
+    Session a;
+    for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);
+    const std::string wavFile = makeWav("trim.wav", 440.f, 4 * kSampleRate);   // four seconds
+    a.importAudio(wavFile, -1, 0);
+    int t = -1;
+    for (int i = 0; i < a.trackCount(); ++i) if (!a.snapshot()[size_t(i)].regions.empty() && !a.snapshot()[size_t(i)].regions[0].midi) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    const Region r0 = a.snapshot()[size_t(t)].regions[0];
+    const double beatPerSec = a.tempoMap()->frameToBeat(double(kSampleRate));
+    CHECK(!a.trimRegionStart(t, 0, r0.start));                          // at the start: nothing to cut
+    CHECK(!a.trimRegionStart(t, 0, r0.start + 99.0));                   // outside the region
+    CHECK(!a.trimRegionEnd(t, 0, r0.start + 99.0));
+    CHECK(!a.trimRegionStart(t, 5, 1.0) && !a.trimRegionStart(-1, 0, 1.0));
+    const std::size_t d0 = a.undoDepth();
+    a.setRegionAudio(t, 0, 0.f, 3 * kSampleRate / 2, 0);                // a long fade in (1.5 s)
+    CHECK(a.trimRegionStart(t, 0, r0.start + 1.0 * beatPerSec));        // cut the first second
+    const Region r1 = a.snapshot()[size_t(t)].regions[0];
+    CHECK(std::llabs(r1.offset - (r0.offset + kSampleRate)) <= 1 && std::llabs(r1.frames - (r0.frames - kSampleRate)) <= 1);
+    CHECK(std::fabs(r1.start - (r0.start + 1.0 * beatPerSec)) < 1e-6);   // the region starts where the cut was: the audio stays in place
+    CHECK(std::llabs(r1.fadeIn - kSampleRate / 2) <= 1);                 // the fade in loses the part that was cut
+    CHECK(r1.srcFrames == r1.frames);
+    CHECK(a.undoDepth() == d0 + 2);
+    CHECK(a.trimRegionEnd(t, 0, r1.start + 2.0 * beatPerSec));           // keep two seconds
+    const Region r2 = a.snapshot()[size_t(t)].regions[0];
+    CHECK(std::llabs(r2.frames - 2 * kSampleRate) <= 1 && r2.offset == r1.offset);
+    CHECK(!a.trimRegionEnd(t, 0, r2.start + 3.0 * beatPerSec));         // not a trim: that would make it longer
+    a.setRegionAudio(t, 0, 0.f, 0, 3 * kSampleRate);                     // a fade out that is longer than what is left ...
+    CHECK(a.trimRegionEnd(t, 0, r2.start + 1.0 * beatPerSec));
+    CHECK(a.snapshot()[size_t(t)].regions[0].fadeOut <= a.snapshot()[size_t(t)].regions[0].frames);   // ... is cut to the region
+    a.undo(); a.undo(); a.undo();
+    const Region r3 = a.snapshot()[size_t(t)].regions[0];
+    CHECK(r3.offset == r1.offset && r3.frames == r1.frames);             // undo goes back step by step
+    a.undo(); a.undo();
+    const Region r4 = a.snapshot()[size_t(t)].regions[0];
+    CHECK(r4.offset == r0.offset && r4.frames == r0.frames && std::fabs(r4.start - r0.start) < 1e-9);
+    // a stretched region cannot be trimmed
+    a.setRegionFlex(t, 0, false, 0.0, 3.0);   // transposed by 3 semitones
+    CHECK(!a.trimRegionStart(t, 0, r0.start + 1.0 * beatPerSec));
+}
+
 static void testMidiChannels() {
     Session a;
     for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);   // a new project starts with default tracks
@@ -1905,7 +1977,7 @@ static void testMoveRegions() {
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

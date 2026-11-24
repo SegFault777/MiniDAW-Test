@@ -1,0 +1,77 @@
+// Benchmarks for the audio engine: how much of the real-time budget does a busy project use? Not part of run.sh:
+//   g++ -std=c++20 -O2 bench.cpp ../src/core/*.cpp ../src/dsp/*.cpp -lpthread -ldl -o /tmp/minidaw_bench && /tmp/minidaw_bench
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include "../src/core/AudioIO.h"
+#include "../src/core/Session.h"
+
+using namespace core;
+using Clock = std::chrono::steady_clock;
+
+static std::string wav(const std::string& name, float freq, int frames) {
+    std::vector<float> pcm(size_t(frames) * 2);
+    for (int i = 0; i < frames; ++i) pcm[size_t(2 * i)] = pcm[size_t(2 * i + 1)] = 0.4f * std::sin(6.2831853f * freq * float(i) / float(kSampleRate)) + 0.1f * std::sin(6.2831853f * freq * 2.01f * float(i) / float(kSampleRate));
+    const std::string p = "/tmp/bench_" + name + ".wav";
+    std::string err;
+    writeWavFile(p, pcm, &err);
+    return p;
+}
+
+int main() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(124);
+    const std::string w = wav("a", 220.f, kSampleRate * 20);
+    for (int i = 0; i < 8; ++i) {                                  // 8 audio tracks with three effects each
+        s.importAudio(w, -1, 0);
+    }
+    int audioTracks = 0;
+    for (int i = 0; i < s.trackCount(); ++i) {
+        if (s.snapshot()[size_t(i)].type != TrackType::Audio) continue;
+        ++audioTracks;
+        s.addInsert(i, "eq"); s.addInsert(i, "comp"); s.addInsert(i, i % 2 ? "chorus" : "reverb");
+        s.setSendA(i, 0.3f); s.setSendB(i, 0.2f);
+    }
+    for (int k = 0; k < 6; ++k) {                                  // 6 synth tracks with 200 notes each
+        const int t = s.addTrack(TrackType::Instrument, "Synth " + std::to_string(k));
+        const int r = s.addMidiRegion(t, 0, 16);
+        std::vector<Note> notes;
+        for (int n = 0; n < 200; ++n) notes.push_back({48 + (n * 7 + k * 3) % 36, double(n) * 0.075, 0.5, 90});
+        s.setRegionNotes(t, r, notes);
+        s.addInsert(t, "filter"); s.addInsert(t, "echo");
+    }
+    const int d = s.addTrack(TrackType::Drummer, "Drums");
+    (void) s.addMidiRegion(d, 0, 16);
+    s.addInsert(0, "limiter");
+    s.setLoop(true, 0, 16);
+    s.seekBeats(0);
+    s.play();
+
+    const int block = 256, blocks = 4000;                          // 4000 x 256 frames = 23 s of audio
+    std::vector<std::int16_t> out(size_t(block) * 2);
+    std::uint64_t hash = 1469598103934665603ull;   // FNV-1a of every sample: a change in the output shows up as a different number
+    std::vector<double> ms;
+    ms.reserve(blocks);
+    for (int i = 0; i < 200; ++i) s.fillInt16(out.data(), block);  // warm up
+    const auto t0 = Clock::now();
+    for (int i = 0; i < blocks; ++i) {
+        const auto a = Clock::now();
+        s.fillInt16(out.data(), block);
+        for (std::int16_t v : out) hash = (hash ^ std::uint16_t(v)) * 1099511628211ull;
+        ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - a).count());
+    }
+    const double total = std::chrono::duration<double>(Clock::now() - t0).count();
+    std::sort(ms.begin(), ms.end());
+    const double budget = 1000.0 * block / kSampleRate;
+    std::printf("tracks %d (audio %d)  block %d frames = %.2f ms budget\n", s.trackCount(), audioTracks, block, budget);
+    std::printf("render: %.2f s for %.1f s of audio = %.1f x real time; mean %.3f ms, median %.3f ms, p99 %.3f ms, worst %.3f ms (%.1f %% of the budget)\n",
+                total, double(blocks) * block / kSampleRate, double(blocks) * block / kSampleRate / total, total * 1000 / blocks, ms[ms.size() / 2], ms[size_t(double(ms.size()) * 0.99)], ms.back(),
+                100.0 * ms.back() / budget);
+    std::printf("output checksum %016llx\n", (unsigned long long) hash);
+    return 0;
+}
