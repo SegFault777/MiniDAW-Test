@@ -58,7 +58,7 @@ jobs:
           files: dist/*
 
   macos-qt:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install the build tools
@@ -92,7 +92,7 @@ jobs:
           files: dist/*
 
   macos-apple:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install the tools

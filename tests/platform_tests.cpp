@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 #include "../src/core/Files.h"
 #include "../src/core/FileTypes.h"
@@ -196,8 +197,11 @@ static void testI18n() {
 int main() {
     testDevices(); testOutputStream(); testRecording(); testDecode(); testAlsaBackend(); testI18n();
     {   // MiniDAW plug-ins without Qt: scan a folder, create effects, process audio
-        platform::scanNativePlugins({"/tmp/mdplugins", "/tmp/does-not-exist"});
-        platform::scanNativePlugins({"/tmp/mdplugins"});   // a second scan must not list anything twice
+        // the folder with the two example plug-ins: tests/run.sh builds them into /tmp/mdplugins, CMake into <build>/mdplugins (MINIDAW_TEST_PLUGINS)
+        const char* fromEnv = std::getenv("MINIDAW_TEST_PLUGINS");
+        const std::string pluginDir = fromEnv && *fromEnv ? fromEnv : "/tmp/mdplugins";
+        platform::scanNativePlugins({pluginDir, "/tmp/does-not-exist"});
+        platform::scanNativePlugins({pluginDir});   // a second scan must not list anything twice
         const auto list = platform::nativePlugins();
         CHECK(list.size() == 2);
         bool trem = false;

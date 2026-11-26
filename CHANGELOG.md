@@ -18,6 +18,11 @@ All notable changes to this project are documented in this file.
 - `core::DenormalGuard` (`src/core/Denormals.h`): the engine flushes denormal numbers to zero while it renders (x86 and ARM64), the way audio programs usually do. A benchmark of effect tails (`bench tail`) showed no difference on the test machine, so this is a precaution, not a measured gain.
 - Documentation: `docs/dev/cross-platform.md`, `docs/dev/apple.md`, Linux and macOS in `docs/user/installation.md` and `troubleshooting.md`.
 
+### Fixed (CI)
+- **`tests/run.sh` on Ubuntu failed with `alsa/asoundlib.h: No such file`**: `AudioAlsa.cpp` needed the ALSA headers only for type names although libasound is loaded at run time. It now declares the few types it uses itself, so building needs neither libasound nor `libasound2-dev` (checked by hiding `/usr/include/alsa`).
+- **`ctest` on Linux: `platform_tests` failed (plug-in list, Tremolo)**: the test scanned `/tmp/mdplugins`, which only `tests/run.sh` fills. CMake now builds the two example plug-ins (`md_tremolo`, `md_bitcrusher`) into `<build>/mdplugins` and passes that folder through `MINIDAW_TEST_PLUGINS`; the test reads it (default `/tmp/mdplugins`, so `run.sh` is unchanged).
+- **macOS jobs: "The configuration 'macos-14-arm64-us-default' is not supported"**: `build-unix.yml` uses `runs-on: macos-latest` instead of the retired `macos-14` label.
+
 ### Changed (speed)
 - **Synth** renders about 1.6 times faster: a polynomial sine instead of `std::sin` on doubles (error below -108 dB), the waveform switch moved out of the per-sample loop (templates), no library `fmod` in the square wave, the sub oscillator is skipped when it is off. The output differs from before by less than -124 dB.
 - **Playback of MIDI regions** no longer converts every note from beats to frames in every block: regions and notes that cannot start or end in the block are skipped first. The output is bit-identical (same checksum in `bench.cpp`).

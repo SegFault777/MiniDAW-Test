@@ -10,14 +10,15 @@
 #include "AudioBackends.h"
 
 #if defined(__linux__)
-#include <alsa/asoundlib.h>
 #include <dlfcn.h>
 #include <pthread.h>
 #include <sched.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -25,44 +26,54 @@
 namespace platform::backend {
 namespace {
 
+// The few ALSA declarations that are used, written out here: libasound is loaded at run time, so building needs neither libasound nor its
+// headers (libasound2-dev). The values are those of <alsa/asoundlib.h>, which does not change.
+struct snd_pcm_t;
+struct snd_pcm_hw_params_t;
+struct snd_pcm_sw_params_t;
+using snd_pcm_uframes_t = unsigned long;
+using snd_pcm_sframes_t = long;
+constexpr int SND_PCM_STREAM_PLAYBACK = 0, SND_PCM_STREAM_CAPTURE = 1, SND_PCM_NONBLOCK = 1, SND_PCM_ACCESS_RW_INTERLEAVED = 3, SND_PCM_FORMAT_S16_LE = 2;
+using snd_lib_error_handler_t = void (*)(const char*, int, const char*, int, const char*, ...);
+
 void quietError(const char*, int, const char*, int, const char*, ...) {}
 
 // ---- the functions of libasound that are used, resolved once
 struct Alsa {
     void* lib = nullptr;
-    decltype(&snd_pcm_open) pcm_open = nullptr;
-    decltype(&snd_pcm_close) pcm_close = nullptr;
-    decltype(&snd_pcm_hw_params_malloc) hw_malloc = nullptr;
-    decltype(&snd_pcm_hw_params_free) hw_free = nullptr;
-    decltype(&snd_pcm_hw_params_any) hw_any = nullptr;
-    decltype(&snd_pcm_hw_params_set_access) hw_access = nullptr;
-    decltype(&snd_pcm_hw_params_set_format) hw_format = nullptr;
-    decltype(&snd_pcm_hw_params_set_channels) hw_channels = nullptr;
-    decltype(&snd_pcm_hw_params_set_rate_near) hw_rate = nullptr;
-    decltype(&snd_pcm_hw_params_set_period_size_near) hw_period = nullptr;
-    decltype(&snd_pcm_hw_params_set_periods_near) hw_periods = nullptr;
-    decltype(&snd_pcm_hw_params_set_buffer_size_near) hw_buffer = nullptr;
-    decltype(&snd_pcm_hw_params) hw_apply = nullptr;
-    decltype(&snd_pcm_hw_params_get_period_size) hw_get_period = nullptr;
-    decltype(&snd_pcm_hw_params_get_buffer_size) hw_get_buffer = nullptr;
-    decltype(&snd_pcm_sw_params_malloc) sw_malloc = nullptr;
-    decltype(&snd_pcm_sw_params_free) sw_free = nullptr;
-    decltype(&snd_pcm_sw_params_current) sw_current = nullptr;
-    decltype(&snd_pcm_sw_params_set_start_threshold) sw_start = nullptr;
-    decltype(&snd_pcm_sw_params_set_avail_min) sw_avail = nullptr;
-    decltype(&snd_pcm_sw_params) sw_apply = nullptr;
-    decltype(&snd_pcm_writei) writei = nullptr;
-    decltype(&snd_pcm_readi) readi = nullptr;
-    decltype(&snd_pcm_recover) recover = nullptr;
-    decltype(&snd_pcm_prepare) prepare = nullptr;
-    decltype(&snd_pcm_start) start = nullptr;
-    decltype(&snd_pcm_drop) drop = nullptr;
-    decltype(&snd_pcm_wait) wait = nullptr;
-    decltype(&snd_device_name_hint) name_hint = nullptr;
-    decltype(&snd_device_name_get_hint) name_get = nullptr;
-    decltype(&snd_device_name_free_hint) name_free = nullptr;
-    decltype(&snd_strerror) strerror_ = nullptr;
-    decltype(&snd_lib_error_set_handler) set_error_handler = nullptr;
+    int (*pcm_open)(snd_pcm_t**, const char*, int, int) = nullptr;
+    int (*pcm_close)(snd_pcm_t*) = nullptr;
+    int (*hw_malloc)(snd_pcm_hw_params_t**) = nullptr;
+    void (*hw_free)(snd_pcm_hw_params_t*) = nullptr;
+    int (*hw_any)(snd_pcm_t*, snd_pcm_hw_params_t*) = nullptr;
+    int (*hw_access)(snd_pcm_t*, snd_pcm_hw_params_t*, int) = nullptr;
+    int (*hw_format)(snd_pcm_t*, snd_pcm_hw_params_t*, int) = nullptr;
+    int (*hw_channels)(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned) = nullptr;
+    int (*hw_rate)(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned*, int*) = nullptr;
+    int (*hw_period)(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_uframes_t*, int*) = nullptr;
+    int (*hw_periods)(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned*, int*) = nullptr;
+    int (*hw_buffer)(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_uframes_t*) = nullptr;
+    int (*hw_apply)(snd_pcm_t*, snd_pcm_hw_params_t*) = nullptr;
+    int (*hw_get_period)(const snd_pcm_hw_params_t*, snd_pcm_uframes_t*, int*) = nullptr;
+    int (*hw_get_buffer)(const snd_pcm_hw_params_t*, snd_pcm_uframes_t*) = nullptr;
+    int (*sw_malloc)(snd_pcm_sw_params_t**) = nullptr;
+    void (*sw_free)(snd_pcm_sw_params_t*) = nullptr;
+    int (*sw_current)(snd_pcm_t*, snd_pcm_sw_params_t*) = nullptr;
+    int (*sw_start)(snd_pcm_t*, snd_pcm_sw_params_t*, snd_pcm_uframes_t) = nullptr;
+    int (*sw_avail)(snd_pcm_t*, snd_pcm_sw_params_t*, snd_pcm_uframes_t) = nullptr;
+    int (*sw_apply)(snd_pcm_t*, snd_pcm_sw_params_t*) = nullptr;
+    snd_pcm_sframes_t (*writei)(snd_pcm_t*, const void*, snd_pcm_uframes_t) = nullptr;
+    snd_pcm_sframes_t (*readi)(snd_pcm_t*, void*, snd_pcm_uframes_t) = nullptr;
+    int (*recover)(snd_pcm_t*, int, int) = nullptr;
+    int (*prepare)(snd_pcm_t*) = nullptr;
+    int (*start)(snd_pcm_t*) = nullptr;
+    int (*drop)(snd_pcm_t*) = nullptr;
+    int (*wait)(snd_pcm_t*, int) = nullptr;
+    int (*name_hint)(int, const char*, void***) = nullptr;
+    char* (*name_get)(const void*, const char*) = nullptr;
+    int (*name_free)(void**) = nullptr;
+    const char* (*strerror_)(int) = nullptr;
+    int (*set_error_handler)(snd_lib_error_handler_t) = nullptr;
     bool ok = false;
 
     Alsa() {
