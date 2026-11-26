@@ -8,6 +8,23 @@ bash tests/run.sh
 `dsp`, `core`, `platform`, `ui` and the Vulkan UI are all compiled with `g++` and every test runs. `VkRenderer.cpp` is only syntax-checked against `tests/mock/vulkan/vulkan.h`. Screenshots of the screen tests are left in `/tmp/minidaw_ui*.ppm` and `/tmp/vk_*.ppm`
 (convert to PNG with `python3 -c "from PIL import Image; Image.open('x.ppm').save('x.png')"`).
 
+## Linux and macOS with CMake
+```
+sudo apt install cmake ninja-build g++ pkg-config qt6-base-dev libasound2-dev libvulkan-dev libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev glslang-tools
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMINIDAW_BUILD_TESTS=ON
+cmake --build build
+ctest --test-dir build
+```
+| Target | Result | Needs |
+| --- | --- | --- |
+| `MiniDAWQt` | `build/minidaw-qt` (on macOS `MiniDAW.app`) | Qt 6.4+ (Core, Gui, Widgets) |
+| `MiniDAWVulkan` | `build/minidaw-vulkan` and `build/shaders/*.spv` | Linux only: Vulkan headers, xcb, xkbcommon-x11, glslangValidator |
+| `minidaw_engine` | the engine as a static library (core, dsp, platform) | a C++20 compiler |
+
+Options: `-DMINIDAW_BUILD_QT=OFF`, `-DMINIDAW_BUILD_VULKAN=OFF`, `-DMINIDAW_VERSION=0.13`, `-DMINIDAW_NATIVE_ARCH=ON` (tuned for this CPU, not for packages). A target whose libraries are missing is skipped with a message.
+Try the Vulkan version without a GPU: `sudo apt install xvfb mesa-vulkan-drivers`, then `Xvfb :99 &` and `DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json build/minidaw-vulkan` (software Vulkan); `xdotool` sends keys and clicks. Packages: see [cross-platform.md](cross-platform.md).
+The Apple version is built with Swift Package Manager (`swift build`), see [apple.md](apple.md).
+
 ## Windows: all three executables
 Required: MSVC (x64) from Visual Studio, Git Bash, Inno Setup 6 (only for the installer). Qt is needed only for the old Qt version (6.5+). The Vulkan build needs the Vulkan headers and a GLSL compiler.
 Open Git Bash from the x64 Native Tools prompt and run:

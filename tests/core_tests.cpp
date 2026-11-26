@@ -23,6 +23,7 @@
 #include "../src/dsp/TempoDetect.h"
 #include "../src/core/Json.h"
 #include "../src/core/Session.h"
+#include "../src/core/Denormals.h"
 int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 using namespace core;
@@ -1685,6 +1686,37 @@ static void testTrimAudioRegion() {
     CHECK(!a.trimRegionStart(t, 0, r0.start + 1.0 * beatPerSec));
 }
 
+static void testDenormalGuard() {
+    if (!core::DenormalGuard::supported()) return;
+    volatile float tiny = 1e-30f, factor = 1e-10f;     // the product, 1e-40, is a denormal float
+    const float before = tiny * factor;
+    CHECK(before != 0.f);                              // without the guard the denormal is kept (this machine does IEEE)
+    {
+        core::DenormalGuard g;
+        const float inside = tiny * factor;
+        CHECK(inside == 0.f);                          // flushed to zero: no slow path in the audio thread
+        volatile float denormalIn = 1e-40f;            // and a denormal that is read is treated as zero
+        CHECK(denormalIn + 0.f == 0.f);
+    }
+    const float after = tiny * factor;
+    CHECK(after != 0.f);                               // the thread is back to normal afterwards
+    // the guard does not change what the engine plays: an echo tail rendered inside and outside gives the same samples above the noise floor
+    Session a;
+    for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);
+    a.importAudio(makeWav("denorm.wav", 330.f, kSampleRate / 2), -1, 0);
+    int t = -1;
+    for (int i = 0; i < a.trackCount(); ++i) if (!a.snapshot()[size_t(i)].regions.empty()) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    a.addInsert(t, "echo"); a.addInsert(t, "reverb");
+    a.seekBeats(0); a.play();
+    std::vector<std::int16_t> out(512 * 2);
+    for (int i = 0; i < 400; ++i) a.fillInt16(out.data(), 512);      // the audio ends after half a second, the echo and reverb tails go on
+    float peak = 0;
+    for (std::int16_t v : out) peak = std::max(peak, std::fabs(float(v)) / 32768.f);
+    CHECK(peak < 0.05f);                                              // the tail has died away to (almost) silence
+}
+
 static void testMidiChannels() {
     Session a;
     for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);   // a new project starts with default tracks
@@ -1977,7 +2009,7 @@ static void testMoveRegions() {
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

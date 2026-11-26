@@ -12,7 +12,7 @@ touch "$tmp/$name/MiniDAW.portable"
 cat > "$tmp/$name/README-portable.txt" <<TXT
 MiniDAW $version ($variant), portable.
 Run ./minidaw-$variant . Everything the program keeps (settings, autosaves) goes into the "data" folder next to it.
-Needs: ALSA (libasound2) for sound$( [ "$variant" = vulkan ] && echo ", a Vulkan driver (libvulkan1 + your GPU driver) and X11 (xcb)" || echo ", Qt 6 (libqt6widgets6)" ).
+Needs: ALSA (libasound2) for sound$( [ "$variant" = vulkan ] && echo ", a Vulkan driver (libvulkan1 + your GPU driver), X11 (xcb, xkbcommon-x11), a TrueType font (fonts-dejavu-core), and for Korean / Japanese / Chinese text a TrueType font with those characters (fonts-nanum). zenity or kdialog opens the file dialogs." || echo ", Qt 6 (libqt6widgets6)" ).
 TXT
 mkdir -p "$outdir"
 tar -C "$tmp" -czf "$outdir/$name.tar.gz" "$name"

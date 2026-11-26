@@ -97,12 +97,14 @@ bool TrueTypeFont::load(std::vector<std::uint8_t> data, std::string* error) {
     m_data = std::move(data);
     const Rd r{m_data.data(), m_data.size()};
     if (m_data.size() < 12) return fail("The font file is too short.");
-    const std::uint32_t tag = r.u32(0);
+    std::uint32_t tag = r.u32(0);
+    std::size_t base = 0;   // a collection (.ttc): the first font of it; the table offsets are from the start of the file
+    if (tag == 0x74746366 && r.ok(12, 4)) { base = r.u32(12); if (!r.ok(base, 12)) return fail("Damaged font collection."); tag = r.u32(base); }
     if (tag != 0x00010000 && tag != 0x74727565) return fail("Not a TrueType font (OpenType/CFF fonts are not supported).");
-    const int numTables = int(r.u16(4));
-    std::size_t head = 0, maxp = 0;
+    const int numTables = int(r.u16(base + 4));
+    std::size_t head = 0, maxp = 0, hhea = 0;
     for (int i = 0; i < numTables; ++i) {
-        const std::size_t e = 12 + std::size_t(i) * 16;
+        const std::size_t e = base + 12 + std::size_t(i) * 16;
         if (!r.ok(e, 16)) return fail("Damaged table directory.");
         const std::uint32_t t = r.u32(e), off = r.u32(e + 8), len = r.u32(e + 12);
         if (!r.ok(off, len)) continue;
@@ -111,11 +113,14 @@ bool TrueTypeFont::load(std::vector<std::uint8_t> data, std::string* error) {
         else if (t == 0x6C6F6361) m_loca = off;       // loca
         else if (t == 0x676C7966) { m_glyf = off; m_glyfLen = len; }   // glyf
         else if (t == 0x636D6170) m_cmap = off;       // cmap
+        else if (t == 0x68686561) hhea = off;         // hhea
+        else if (t == 0x686D7478) m_hmtx = off;       // hmtx
     }
     if (!head || !maxp || !m_loca || !m_glyf || !m_cmap) return fail("The font has no TrueType outlines (glyf / loca / cmap missing).");
     m_upem = int(r.u16(head + 18));
     m_locaLong = int(r.s16(head + 50));
     m_numGlyphs = int(r.u16(maxp + 4));
+    if (hhea && m_hmtx) { m_ascent = int(r.s16(hhea + 4)); m_descent = int(r.s16(hhea + 6)); m_lineGap = int(r.s16(hhea + 8)); m_numHMetrics = int(r.u16(hhea + 34)); }
     if (m_upem < 16 || m_upem > 16384 || m_numGlyphs <= 0) return fail("Unusable font header.");
     // choose a cmap subtable: format 12 (full Unicode) first, then format 4
     const int nSub = int(r.u16(m_cmap + 2));
@@ -131,7 +136,7 @@ bool TrueTypeFont::load(std::vector<std::uint8_t> data, std::string* error) {
     }
     // glyph names (post format 2): glyphNameIndex[numGlyphs] u16, then Pascal strings for the indices from 258 on
     for (int i = 0; i < numTables; ++i) {
-        const std::size_t e = 12 + std::size_t(i) * 16;
+        const std::size_t e = base + 12 + std::size_t(i) * 16;
         if (r.u32(e) != 0x706F7374) continue;   // post
         const std::uint32_t off = r.u32(e + 8), len = r.u32(e + 12);
         if (!r.ok(off, len) || len < 34 || r.u32(off) != 0x00020000) break;
@@ -337,6 +342,27 @@ bool TrueTypeFont::rasterize(int glyph, int px, GlyphBitmap& out) const {
         }
     }
     return true;
+}
+
+
+int TrueTypeFont::advanceUnits(int glyph) const {
+    if (!m_hmtx || m_numHMetrics <= 0 || glyph < 0) return 0;
+    const Rd r{m_data.data(), m_data.size()};
+    const int idx = std::min(glyph, m_numHMetrics - 1);   // the last advance applies to all the glyphs after it
+    const std::size_t at = m_hmtx + std::size_t(idx) * 4;
+    return r.ok(at, 2) ? int(r.u16(at)) : 0;
+}
+
+bool TrueTypeFont::rasterizeText(int glyph, int px, GlyphBitmap& out) const {
+    const bool ok = rasterize(glyph, px, out);
+    if (!loaded()) return false;
+    const float s = float(px) / float(m_upem);
+    const int ascentPx = int(std::lround(float(m_ascent ? m_ascent : m_upem * 4 / 5) * s));
+    out.advance = float(advanceUnits(glyph)) * s;
+    if (out.advance <= 0.f) out.advance = float(px) * 0.5f;
+    // rasterize() puts the baseline at the bottom of the em square (y = px); in the line box it is 'ascentPx' from the top
+    out.bearingY += ascentPx - px;
+    return ok;
 }
 
 }  // namespace vkui

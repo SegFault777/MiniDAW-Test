@@ -33,6 +33,15 @@ public:
     /// returns true with a 0 x 0 bitmap.
     bool rasterize(int glyphIndex, int px, GlyphBitmap& out) const;
 
+    /// For running text (not icons): the glyph drawn on a baseline. 'ascentPx' is the distance of the baseline from the top of the line box;
+    /// the bitmap's bearing is measured from the top left corner of the line box, and 'out.advance' is the horizontal advance in pixels.
+    bool rasterizeText(int glyphIndex, int px, GlyphBitmap& out) const;
+    /// Horizontal metrics in font units (hhea / hmtx); 0 when the font has none.
+    int ascender() const { return m_ascent; }
+    int descender() const { return m_descent; }   // negative below the baseline
+    int lineGap() const { return m_lineGap; }
+    int advanceUnits(int glyphIndex) const;
+
 private:
     struct Pt { float x, y; bool on; };
     bool glyphPoints(int glyph, std::vector<std::vector<Pt>>& contours, int depth, float a, float b, float c, float d, float dx, float dy) const;
@@ -41,6 +50,8 @@ private:
     std::vector<std::uint8_t> m_data;
     std::size_t m_glyf = 0, m_glyfLen = 0, m_loca = 0, m_cmap = 0;
     int m_upem = 0, m_numGlyphs = 0, m_locaLong = 0;
+    std::size_t m_hmtx = 0;
+    int m_numHMetrics = 0, m_ascent = 0, m_descent = 0, m_lineGap = 0;
     // cmap subtable (format 4 or 12) found by load()
     std::size_t m_sub = 0;
     int m_subFormat = 0;

@@ -23,7 +23,7 @@ $CXX -std=c++20 -O1 -Wall -Wextra ui_tests.cpp ../src/ui/*.cpp $ENGINE -o /tmp/m
 $CXX -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -Wextra vulkan_ttf_tests.cpp ../src/vulkan/TrueType.cpp -o /tmp/minidaw_ttf_tests
 # the Vulkan user interface: everything except the two files that need Windows / the Vulkan loader
 VK=()
-for f in ../src/vulkan/*.cpp; do case "$f" in */VkMain.cpp|*/VkRenderer.cpp) ;; *) VK+=("$f") ;; esac; done
+for f in ../src/vulkan/*.cpp; do case "$f" in */VkMain.cpp|*/VkMainLinux.cpp|*/VkRenderer.cpp) ;; *) VK+=("$f") ;; esac; done
 $CXX -std=c++20 -O1 -Wall -Wextra vulkan_tests.cpp "${VK[@]}" ../src/ui/FontData.cpp $ENGINE -o /tmp/minidaw_vulkan_tests
 # the GPU backend only has to compile here: tests/mock/vulkan/vulkan.h stands in for the Khronos header (CI uses the real one)
 $CXX -std=c++20 -Wall -Wextra -Wno-missing-field-initializers -Imock -fsyntax-only ../src/vulkan/VkRenderer.cpp

@@ -17,8 +17,20 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#if defined(__linux__)
+#define VK_USE_PLATFORM_XCB_KHR   // Linux: the window is an X11 window (xcb); the shell passes the connection and the window id
+#include <xcb/xcb.h>
+#endif
 #endif
 #include <vulkan/vulkan.h>
+
+#ifdef _WIN32
+#define VK_PLATFORM_SURFACE_X(X) X(vkCreateWin32SurfaceKHR)
+#define VK_PLATFORM_SURFACE_EXTENSION VK_KHR_WIN32_SURFACE_EXTENSION_NAME
+#else
+#define VK_PLATFORM_SURFACE_X(X) X(vkCreateXcbSurfaceKHR)
+#define VK_PLATFORM_SURFACE_EXTENSION VK_KHR_XCB_SURFACE_EXTENSION_NAME
+#endif
 
 namespace vkui {
 
@@ -27,7 +39,7 @@ namespace vkui {
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) X(vkGetPhysicalDeviceQueueFamilyProperties)             \
     X(vkGetPhysicalDeviceMemoryProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) X(vkDestroySurfaceKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR)               \
-    X(vkGetPhysicalDeviceSurfacePresentModesKHR) X(vkCreateWin32SurfaceKHR)
+    X(vkGetPhysicalDeviceSurfacePresentModesKHR) VK_PLATFORM_SURFACE_X(X)
 #define VK_DEVICE_FUNCS(X)                                                                                                                      \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR)    \
     X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) X(vkQueueSubmit) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateRenderPass)           \
@@ -125,7 +137,13 @@ bool VkRenderer::Impl::loadLibrary(std::string& err) {
     lib = dlopen("libvulkan.so.1", RTLD_NOW);
     if (lib) getInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
 #endif
-    if (!lib || !getInstanceProcAddr) { err = "Vulkan is not installed: vulkan-1.dll was not found. Update the graphics driver, or use MiniDAW.exe (the Native version)."; return false; }
+    if (!lib || !getInstanceProcAddr) { 
+#ifdef _WIN32
+        err = "Vulkan is not installed: vulkan-1.dll was not found. Update the graphics driver, or use MiniDAW.exe (the Native version).";
+#else
+        err = "Vulkan is not installed: libvulkan.so.1 was not found. Install libvulkan1 and the Vulkan driver of your graphics card (mesa-vulkan-drivers, or the NVIDIA driver), or use minidaw-qt.";
+#endif
+        return false; }
     createInstance = (PFN_vkCreateInstance)getInstanceProcAddr(nullptr, "vkCreateInstance");
     if (!createInstance) { err = "The Vulkan loader does not provide vkCreateInstance."; return false; }
     return true;
@@ -147,10 +165,10 @@ bool VkRenderer::Impl::readFile(const std::string& path, std::vector<char>& out)
 }
 
 bool VkRenderer::Impl::createInstanceAndDevice(void* hinstance, void* hwnd, std::string& err) {
-    const char* instExt[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    const char* instExt[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_PLATFORM_SURFACE_EXTENSION};
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "MiniDAW";
-    app.applicationVersion = 12;
+    app.applicationVersion = 13;
     app.pEngineName = "MiniDAW Vulkan UI";
     app.apiVersion = VK_API_VERSION_1_0;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -161,10 +179,18 @@ bool VkRenderer::Impl::createInstanceAndDevice(void* hinstance, void* hwnd, std:
 #define X(name) name = (PFN_##name)getInstanceProcAddr(instance, #name);
     VK_INSTANCE_FUNCS(X)
 #undef X
+#ifdef _WIN32
     VkWin32SurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
     sci.hinstance = (HINSTANCE)hinstance;
     sci.hwnd = (HWND)hwnd;
-    if (vkCreateWin32SurfaceKHR(instance, &sci, nullptr, &surface) != VK_SUCCESS) { err = "Could not create the Vulkan window surface."; return false; }
+    const VkResult surfaceResult = vkCreateWin32SurfaceKHR(instance, &sci, nullptr, &surface);
+#else
+    VkXcbSurfaceCreateInfoKHR sci{VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR};
+    sci.connection = static_cast<xcb_connection_t*>(hinstance);   // the xcb connection
+    sci.window = xcb_window_t(reinterpret_cast<std::uintptr_t>(hwnd));   // the window id
+    const VkResult surfaceResult = vkCreateXcbSurfaceKHR(instance, &sci, nullptr, &surface);
+#endif
+    if (surfaceResult != VK_SUCCESS) { err = "Could not create the Vulkan window surface."; return false; }
 
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(instance, &n, nullptr);

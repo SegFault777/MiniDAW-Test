@@ -506,7 +506,7 @@ void Studio::dlgPreferences() {
     const auto langs = m_host.languages ? m_host.languages() : std::vector<std::pair<std::string, std::string>>{};
     auto names = [](const std::vector<std::pair<std::string, std::string>>& v) { std::vector<std::string> n = {"System default"}; for (const auto& d : v) n.push_back(d.second); return n; };
     auto indexOf = [](const std::vector<std::pair<std::string, std::string>>& v, const std::string& idv) { for (size_t i = 0; i < v.size(); ++i) if (v[i].first == idv) return int(i) + 1; return 0; };
-    const std::vector<int> bufs = {128, 256, 512, 1024, 2048};
+    const std::vector<int> bufs = {64, 128, 256, 512, 1024, 2048};   // 64 = about 1.5 ms: only for a fast computer and an interface with a good driver
     std::vector<std::string> bufNames;
     int bufIdx = 2;
     for (size_t i = 0; i < bufs.size(); ++i) { bufNames.push_back(std::to_string(bufs[i]) + " samples (" + std::to_string(int(std::lround(bufs[i] * 1000.0 / 44100.0))) + " ms)"); if (std::to_string(bufs[i]) == get("buffer", "256")) bufIdx = int(i); }

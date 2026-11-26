@@ -1,0 +1,115 @@
+name: Build Linux and macOS
+
+# Linux: the Qt version and the Vulkan version, each as a portable .tar.gz, a .deb (Debian / Ubuntu) and an AppImage.
+# macOS: the Qt version and the Apple version (SwiftUI + Metal), each as a portable .zip and a .dmg installer.
+# The Windows packages are built by build.yml. Packages are attached to the release when a tag "v..." is pushed.
+# The macOS jobs have never been run by the person who wrote them (no Mac): the first run may need small fixes.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ pkg-config qt6-base-dev qt6-base-dev-tools libasound2-dev \
+            libvulkan-dev libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev glslang-tools mesa-vulkan-drivers fakeroot \
+            desktop-file-utils python3-pil libfuse2t64 file patchelf
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMINIDAW_VERSION="${{ steps.ver.outputs.v }}" -DMINIDAW_BUILD_TESTS=ON
+          cmake --build build
+      - name: Run the tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Packages
+        run: |
+          bash packaging/linux/fetch-tools.sh
+          mkdir -p dist
+          for variant in qt vulkan; do
+            bash packaging/linux/make-portable.sh $variant build dist "${{ steps.ver.outputs.v }}"
+            bash packaging/linux/make-deb.sh $variant build dist "${{ steps.ver.outputs.v }}"
+            bash packaging/linux/make-appimage.sh $variant build dist "${{ steps.ver.outputs.v }}"
+          done
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/*
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+
+  macos-qt:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the build tools
+        run: |
+          brew install qt cmake ninja
+          python3 -m pip install --break-system-packages pillow
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMINIDAW_VERSION="${{ steps.ver.outputs.v }}" -DMINIDAW_BUILD_VULKAN=OFF -DMINIDAW_BUILD_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+          cmake --build build
+      - name: Run the tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Packages
+        run: |
+          export PATH="$(brew --prefix qt)/bin:$PATH"
+          bash packaging/macos/make-qt-app.sh build dist "${{ steps.ver.outputs.v }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-qt-packages
+          path: dist/*
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+
+  macos-apple:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools
+        run: python3 -m pip install --break-system-packages pillow
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Packages
+        run: bash packaging/macos/make-apple-app.sh dist "${{ steps.ver.outputs.v }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-apple-packages
+          path: dist/*
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

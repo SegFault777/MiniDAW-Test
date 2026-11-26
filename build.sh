@@ -338,7 +338,9 @@ do_vulkan() {
     do_shaders
     NF_TAG=vulkan; NF_EXE=MiniDAWVulkan.exe; NF_LIBS=()
     NF_FLAGS=(-I"$(cygpath -m "$inc")")
-    NF_SOURCES=("$SRC"/vulkan/*.cpp "$SRC"/ui/FontData.cpp "$SRC"/native/Vst3Native.cpp "$SRC"/dsp/*.cpp "$SRC"/core/*.cpp "$SRC"/platform/*.cpp)
+    NF_SOURCES=()
+    for f in "$SRC"/vulkan/*.cpp; do case "$f" in */VkMainLinux.cpp) ;; *) NF_SOURCES+=("$f");; esac; done   # VkMainLinux.cpp is the X11 shell
+    NF_SOURCES+=("$SRC"/ui/FontData.cpp "$SRC"/native/Vst3Native.cpp "$SRC"/dsp/*.cpp "$SRC"/core/*.cpp "$SRC"/platform/*.cpp)
     native_family
 }
 

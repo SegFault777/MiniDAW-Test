@@ -19,9 +19,11 @@ if [ "$variant" = qt ]; then
   deps="libqt6widgets6 (>= 6.4), libqt6gui6 (>= 6.4), libqt6core6 (>= 6.4), libasound2 | libasound2t64"
   desc="MiniDAW, the Qt version"
 else
-  deps="libvulkan1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libxcb-keysyms1, libasound2 | libasound2t64"
+  deps="libvulkan1, libxcb1, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libasound2 | libasound2t64, fonts-dejavu-core | fonts-noto-core | fonts-liberation"
   desc="MiniDAW, the Vulkan version"
 fi
+recommends="zenity | kdialog, mesa-vulkan-drivers"
+[ "$variant" = vulkan ] && recommends="$recommends, fonts-nanum | fonts-wqy-microhei | fonts-droid-fallback"
 size="$(du -sk "$root/opt" | cut -f1)"
 cat > "$root/DEBIAN/control" <<CTL
 Package: $pkg
@@ -31,6 +33,7 @@ Priority: optional
 Architecture: $arch
 Installed-Size: $size
 Depends: $deps
+Recommends: $recommends
 Maintainer: MiniDAW contributors <noreply@example.org>
 Homepage: https://github.com/
 Description: $desc

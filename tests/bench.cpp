@@ -1,6 +1,8 @@
 // Benchmarks for the audio engine: how much of the real-time budget does a busy project use? Not part of run.sh:
 //   g++ -std=c++20 -O2 bench.cpp ../src/core/*.cpp ../src/dsp/*.cpp -lpthread -ldl -o /tmp/minidaw_bench && /tmp/minidaw_bench
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -22,7 +24,36 @@ static std::string wav(const std::string& name, float freq, int frames) {
     return p;
 }
 
-int main() {
+/// 'tail': eight short clips with echo + reverb + chorus. The audio ends after half a second and the effects ring on: their feedback decays into
+/// denormal numbers, which is where a CPU without flush-to-zero gets slow. Prints the time per block of the seconds 3 to 20 (the decay).
+static int tailBench() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    const std::string w = wav("tail", 330.f, kSampleRate / 2);
+    for (int i = 0; i < 8; ++i) s.importAudio(w, -1, 0);
+    for (int i = 0; i < s.trackCount(); ++i) { s.addInsert(i, "echo"); s.addInsert(i, "reverb"); s.addInsert(i, "chorus"); s.setSendA(i, 0.6f); s.setSendB(i, 0.6f); }
+    s.seekBeats(0);
+    s.play();
+    const int block = 256;
+    std::vector<std::int16_t> out(size_t(block) * 2);
+    const int skip = 3 * kSampleRate / block, blocks = 17 * kSampleRate / block;
+    for (int i = 0; i < skip; ++i) s.fillInt16(out.data(), block);
+    double total = 0, worst = 0;
+    for (int i = 0; i < blocks; ++i) {
+        const auto a = Clock::now();
+        s.fillInt16(out.data(), block);
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - a).count();
+        total += ms; worst = std::max(worst, ms);
+    }
+    std::printf("tail: mean %.3f ms per block of %d frames, worst %.3f ms (budget %.2f ms)\n", total / blocks, block, worst, 1000.0 * block / kSampleRate);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "tail") return tailBench();
+    // usage: bench [blockFrames] [contend]   - 'contend': another thread keeps taking snapshots, the way the user interface does while something is dragged
+    const int blockArg = argc > 1 ? std::atoi(argv[1]) : 256;
+    const bool contend = argc > 2 && std::string(argv[2]) == "contend";
     Session s;
     for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
     s.setBpm(124);
@@ -52,12 +83,23 @@ int main() {
     s.seekBeats(0);
     s.play();
 
-    const int block = 256, blocks = 4000;                          // 4000 x 256 frames = 23 s of audio
+    const int block = blockArg, blocks = int(23.0 * kSampleRate / block);   // 23 s of audio
     std::vector<std::int16_t> out(size_t(block) * 2);
     std::uint64_t hash = 1469598103934665603ull;   // FNV-1a of every sample: a change in the output shows up as a different number
     std::vector<double> ms;
     ms.reserve(blocks);
     for (int i = 0; i < 200; ++i) s.fillInt16(out.data(), block);  // warm up
+    std::atomic<bool> stop{false};
+    std::vector<double> snapMs;
+    std::thread contender;
+    if (contend) contender = std::thread([&] {
+        while (!stop) {
+            const auto a = Clock::now();
+            auto copy = s.snapshot();
+            snapMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - a).count());
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
     const auto t0 = Clock::now();
     for (int i = 0; i < blocks; ++i) {
         const auto a = Clock::now();
@@ -66,12 +108,16 @@ int main() {
         ms.push_back(std::chrono::duration<double, std::milli>(Clock::now() - a).count());
     }
     const double total = std::chrono::duration<double>(Clock::now() - t0).count();
+    stop = true;
+    if (contender.joinable()) contender.join();
     std::sort(ms.begin(), ms.end());
     const double budget = 1000.0 * block / kSampleRate;
     std::printf("tracks %d (audio %d)  block %d frames = %.2f ms budget\n", s.trackCount(), audioTracks, block, budget);
     std::printf("render: %.2f s for %.1f s of audio = %.1f x real time; mean %.3f ms, median %.3f ms, p99 %.3f ms, worst %.3f ms (%.1f %% of the budget)\n",
                 total, double(blocks) * block / kSampleRate, double(blocks) * block / kSampleRate / total, total * 1000 / blocks, ms[ms.size() / 2], ms[size_t(double(ms.size()) * 0.99)], ms.back(),
                 100.0 * ms.back() / budget);
+    if (contend && !snapMs.empty()) { std::sort(snapMs.begin(), snapMs.end()); std::printf("snapshot() while playing: %zu calls, median %.3f ms, worst %.3f ms\n", snapMs.size(), snapMs[snapMs.size() / 2], snapMs.back()); }
+    std::printf("blocks over the budget: %d of %d\n", int(std::count_if(ms.begin(), ms.end(), [&](double v) { return v > budget; })), blocks);
     std::printf("output checksum %016llx\n", (unsigned long long) hash);
     return 0;
 }

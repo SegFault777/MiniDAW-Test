@@ -33,6 +33,18 @@ Shortcuts work in Hangul mode whenever no text field has the focus. Inside a tex
 ## "Opened a project saved by a newer MiniDAW"
 The project was saved by a newer version than the one you run. It opens with everything this version knows, and the settings it does not know (for example features added later) are left out. Do not save over the original: use **Save As...** and keep the file of the newer version.
 
+## Linux: no sound
+The status bar names the device that is open; "Silent device" means that no sound device could be opened. Check that ALSA has a device (`aplay -l`), and that no other program has it exclusively. With PipeWire or PulseAudio, the device **pipewire** / **pulse** (File > Preferences > Output device) or **System default** is the right one. Under a sandbox (Flatpak, Snap) the sound server must be reachable.
+
+## Linux (Vulkan version): "Vulkan is not installed" or a blank window
+Install a Vulkan driver for the graphics card: `sudo apt install libvulkan1 mesa-vulkan-drivers` (NVIDIA: the proprietary driver). `vulkaninfo --summary` should list a device. Without one, use the Qt version (`minidaw-qt`).
+
+## Linux (Vulkan version): Korean, Japanese or Chinese text is missing or shows as boxes
+The program draws text from the system's TrueType fonts. Install a font that has the characters: `sudo apt install fonts-nanum` (Korean), `fonts-wqy-microhei` (Chinese, Japanese kanji), `fonts-droid-fallback` (all of them, plain). The "Noto Sans CJK" files that most desktops have are OpenType/CFF and cannot be read.
+
+## Linux (Vulkan version): the file dialogs do not open
+The file dialogs come from `zenity` or `kdialog`: `sudo apt install zenity`.
+
 ## The program closed strangely
 Start it again: it offers to restore the autosaved project. Save it after restoring.
 If the problem repeats, delete `native-settings.ini` / `vulkan-settings.ini` in `%LOCALAPPDATA%\MiniDAW` (portable: in `data`) - this resets the settings - and try again.

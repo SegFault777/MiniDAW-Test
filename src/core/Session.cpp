@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FileTypes.h"
 #include "Session.h"
+#include "Denormals.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1115,6 +1116,7 @@ void Session::addClicks(i64 tf, int frames, float* out) {
 // Mixes [pos, pos + frames) of the whole project into 'out'. m_mutex must be held and m_tm set.
 // 'running' is false while the transport is stopped: only live notes and effect tails are rendered.
 void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
+    const DenormalGuard noDenormals;   // effect tails must not decay into slow denormal numbers
     const dsp::TempoMap& tm = *m_tm;
     const size_t n2 = size_t(frames) * 2;
     std::fill(out, out + n2, 0.f);
