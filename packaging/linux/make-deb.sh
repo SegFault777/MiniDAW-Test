@@ -9,7 +9,7 @@ pkg="minidaw-$variant"
 exe="minidaw-$variant"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 root="$tmp/$pkg"
-"$here/stage.sh" "$variant" "$build" "$root/opt/$pkg" > /dev/null
+bash "$here/stage.sh" "$variant" "$build" "$root/opt/$pkg" > /dev/null
 mkdir -p "$root/usr/bin" "$root/usr/share/applications" "$root/usr/share/icons/hicolor/256x256/apps" "$root/DEBIAN"
 ln -s "/opt/$pkg/$exe" "$root/usr/bin/$exe"
 install -m 644 "$root/opt/$pkg/minidaw.desktop" "$root/usr/share/applications/$pkg.desktop"

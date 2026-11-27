@@ -6,7 +6,7 @@ variant="$1"; build="$2"; outdir="$3"; version="${4:-0.13}"
 here="$(cd "$(dirname "$0")" && pwd)"
 name="MiniDAW-$version-$variant-linux-$(uname -m)-portable"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-"$here/stage.sh" "$variant" "$build" "$tmp/$name" > /dev/null
+bash "$here/stage.sh" "$variant" "$build" "$tmp/$name" > /dev/null
 rm -f "$tmp/$name/minidaw.desktop"
 touch "$tmp/$name/MiniDAW.portable"
 cat > "$tmp/$name/README-portable.txt" <<TXT

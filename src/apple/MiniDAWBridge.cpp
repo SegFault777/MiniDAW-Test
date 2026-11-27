@@ -1,7 +1,7 @@
 // MiniDAW - a lightweight Logic Pro-inspired digital audio workstation
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "MiniDAWBridge.h"
+#include "include/MiniDAWBridge.h"
 
 #include <algorithm>
 #include <cmath>

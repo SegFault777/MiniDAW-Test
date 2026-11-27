@@ -49,8 +49,14 @@ final class Engine: ObservableObject {
     }
 
     deinit {
-        timer?.invalidate()
-        md_destroy(session)
+        md_destroy(session)   // the timer holds the engine only weakly
+    }
+
+    /// Fills a C buffer through 'fill' (pointer, capacity) and returns it as a String. The buffer is a local variable, so there is no overlapping access.
+    private static func text(capacity: Int, _ fill: (UnsafeMutablePointer<CChar>, Int) -> Void) -> String {
+        var buf = [CChar](repeating: 0, count: capacity)
+        buf.withUnsafeMutableBufferPointer { p in fill(p.baseAddress!, p.count) }
+        return String(cString: buf)
     }
 
     var version: String { String(cString: md_version()) }
@@ -59,9 +65,8 @@ final class Engine: ObservableObject {
     func restartAudio() {
         md_audio_stop(session)
         if md_audio_start(session, Int32(bufferFrames)) == 1 {
-            var buf = [CChar](repeating: 0, count: 160)
-            _ = md_audio_status(session, &buf, buf.count)
-            audioStatus = String(cString: buf)
+            let handle = session
+            audioStatus = Engine.text(capacity: 160) { p, n in _ = md_audio_status(handle, p, n) }
         } else {
             audioStatus = "No audio output"
         }
@@ -84,8 +89,8 @@ final class Engine: ObservableObject {
     func refresh() {
         var list: [TrackInfo] = []
         for i in 0..<Int(md_track_count(session)) {
-            var name = [CChar](repeating: 0, count: 128)
-            _ = md_track_name(session, Int32(i), &name, name.count)
+            let handle = session
+            let trackName = Engine.text(capacity: 128) { p, n in _ = md_track_name(handle, Int32(i), p, n) }
             var regions: [RegionInfo] = []
             for r in 0..<Int(md_region_count(session, Int32(i))) {
                 var info = MDRegionInfo()
@@ -93,7 +98,7 @@ final class Engine: ObservableObject {
                     regions.append(RegionInfo(id: r, start: info.startBeat, length: info.lengthBeats, isMidi: info.isMidi != 0, muted: info.isMuted != 0))
                 }
             }
-            list.append(TrackInfo(id: i, name: String(cString: name), type: md_track_type(session, Int32(i)),
+            list.append(TrackInfo(id: i, name: trackName, type: md_track_type(session, Int32(i)),
                                   volume: md_track_volume(session, Int32(i)), pan: md_track_pan(session, Int32(i)),
                                   muted: md_track_muted(session, Int32(i)) != 0, solo: md_track_solo(session, Int32(i)) != 0, regions: regions))
         }
@@ -129,15 +134,25 @@ final class Engine: ObservableObject {
     }
 
     func save(to url: URL) {
-        var err = [CChar](repeating: 0, count: 256)
-        let ok = url.path.withCString { md_save(session, $0, &err, err.count) }
-        if ok == 1 { projectURL = url; message = "Saved \(url.lastPathComponent)" } else { message = String(cString: err) }
+        let handle = session
+        var failure = ""
+        let ok = url.path.withCString { path -> Int32 in
+            var result: Int32 = 0
+            failure = Engine.text(capacity: 256) { p, n in result = md_save(handle, path, p, n) }
+            return result
+        }
+        if ok == 1 { projectURL = url; message = "Saved \(url.lastPathComponent)" } else { message = failure.isEmpty ? "Could not save" : failure }
     }
 
     func open(_ url: URL) {
-        var err = [CChar](repeating: 0, count: 256)
-        let ok = url.path.withCString { md_load(session, $0, &err, err.count) }
-        if ok == 1 { projectURL = url; message = "Opened \(url.lastPathComponent)" } else { message = String(cString: err) }
+        let handle = session
+        var failure = ""
+        let ok = url.path.withCString { path -> Int32 in
+            var result: Int32 = 0
+            failure = Engine.text(capacity: 256) { p, n in result = md_load(handle, path, p, n) }
+            return result
+        }
+        if ok == 1 { projectURL = url; message = "Opened \(url.lastPathComponent)" } else { message = failure.isEmpty ? "Could not open" : failure }
         refresh()
     }
 

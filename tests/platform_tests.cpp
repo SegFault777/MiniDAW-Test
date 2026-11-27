@@ -25,9 +25,15 @@ static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseco
 
 static void testDevices() {
     const auto outs = platform::audioOutputs(), ins = platform::audioInputs();
-    CHECK(outs.size() == 1 && outs[0].id == "null" && outs[0].isDefault);
-    CHECK(ins.size() == 1 && ins[0].id == "null");
-    CHECK(platform::midiInputs().empty() && platform::openMidiInput(0, [](int, int, int) {}) == nullptr);
+    if (!platform::backend::hasSystemAudio()) {   // a machine without a sound system (a build server): only the silent devices
+        CHECK(outs.size() == 1 && outs[0].id == "null" && outs[0].isDefault);
+        CHECK(ins.size() == 1 && ins[0].id == "null");
+        CHECK(platform::midiInputs().empty() && platform::openMidiInput(0, [](int, int, int) {}) == nullptr);
+    } else {                                      // a machine with sound (Windows, macOS, Linux with ALSA): the system's devices, one of them the default
+        int defaults = 0;
+        for (const auto& d : outs) defaults += d.isDefault ? 1 : 0;
+        CHECK(!outs.empty() && defaults == 1);
+    }
 }
 
 struct Counter {
@@ -39,7 +45,7 @@ static void testOutputStream() {
     // a raw stream pulls audio at about the real-time rate
     Counter c;
     std::string err;
-    auto out = platform::openOutput("", 1024, [&](std::int16_t* o, int n) { for (int i = 0; i < n * 2; ++i) o[i] = 0; c.frames += n; ++c.calls; }, &err);
+    auto out = platform::openOutput("null", 1024, [&](std::int16_t* o, int n) { for (int i = 0; i < n * 2; ++i) o[i] = 0; c.frames += n; ++c.calls; }, &err);
     CHECK(out != nullptr && !out->failed() && out->status().find("44100 Hz") != std::string::npos);
     sleepMs(400);
     out.reset();                                              // stops and joins
@@ -70,13 +76,13 @@ static void testRecording() {
     Session s;
     std::unique_ptr<platform::AudioStream> in;
     Session::Hooks h;
-    h.startInput = [&] { std::string e; in = platform::openInput("", [&](const float* st, int n) { s.pushRecorded(std::vector<float>(st, st + size_t(n) * 2)); }, &e); };
+    h.startInput = [&] { std::string e; in = platform::openInput("null", [&](const float* st, int n) { s.pushRecorded(std::vector<float>(st, st + size_t(n) * 2)); }, &e); };
     h.stopInput = [&] { in.reset(); };
     s.setHooks(h);
     while (s.trackCount() > 0) s.removeTrack(0);
     int t = s.addTrack(TrackType::Audio, "Mic");
     s.setArmed(t, true);
-    auto out = platform::openOutput("", 512, [&](std::int16_t* o, int n) { s.fillInt16(o, n); }, nullptr);
+    auto out = platform::openOutput("null", 512, [&](std::int16_t* o, int n) { s.fillInt16(o, n); }, nullptr);
     CHECK(s.startRecording());
     CHECK(in != nullptr);
     sleepMs(600);
@@ -147,6 +153,11 @@ static void testAlsaBackend() {
     const int after = calls.load();
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     CHECK(calls.load() == after);
+    {   // the smallest buffer: 64 frames are two periods of 32
+        std::atomic<int> big{0};
+        auto small = platform::backend::openOutput("null", 64, [&](std::int16_t* o, int n) { for (int i = 0; i < n * 2; ++i) o[i] = 0; int b = big.load(); while (n > b && !big.compare_exchange_weak(b, n)) {} }, &err);
+        if (small) { std::this_thread::sleep_for(std::chrono::milliseconds(60)); CHECK(big.load() > 0 && big.load() <= 32); }
+    }
     std::string err2;
     CHECK(platform::backend::openOutput("no-such-device-xyz", 256, [](std::int16_t*, int) {}, &err2) == nullptr && !err2.empty());
     auto in = platform::backend::openInput("null", [&](const float*, int) {}, &err);

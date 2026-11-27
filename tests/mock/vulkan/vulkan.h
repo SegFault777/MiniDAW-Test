@@ -101,6 +101,10 @@ struct VkRect2D { VkOffset2D offset; VkExtent2D extent; };
 struct VkViewport { float x, y, width, height, minDepth, maxDepth; };
 struct VkApplicationInfo { VkStructureType sType; const void* pNext; const char* pApplicationName; uint32_t applicationVersion; const char* pEngineName; uint32_t engineVersion; uint32_t apiVersion; };
 struct VkInstanceCreateInfo { VkStructureType sType; const void* pNext; VkFlags flags; const VkApplicationInfo* pApplicationInfo; uint32_t enabledLayerCount; const char* const* ppEnabledLayerNames; uint32_t enabledExtensionCount; const char* const* ppEnabledExtensionNames; };
+#ifndef _WIN32
+struct xcb_connection_t;
+typedef unsigned int xcb_window_t;
+#endif
 struct VkXcbSurfaceCreateInfoKHR { VkStructureType sType; const void* pNext; VkFlags flags; xcb_connection_t* connection; xcb_window_t window; };
 struct VkWin32SurfaceCreateInfoKHR { VkStructureType sType; const void* pNext; VkFlags flags; HINSTANCE hinstance; HWND hwnd; };
 struct VkExtensionProperties { char extensionName[VK_MAX_EXTENSION_NAME_SIZE]; uint32_t specVersion; };

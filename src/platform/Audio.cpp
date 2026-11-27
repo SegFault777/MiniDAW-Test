@@ -73,7 +73,7 @@ std::vector<AudioDevice> audioInputs() {
 }
 
 std::unique_ptr<AudioStream> openOutput(const std::string& id, int bufferFrames, RenderFn render, std::string* error) {
-    bufferFrames = std::clamp(bufferFrames, 128, 16384);
+    bufferFrames = std::clamp(bufferFrames, 64, 16384);   // 64 frames (1.5 ms) is the smallest that Preferences offers
     if (id == "null" || !backend::hasSystemAudio()) return std::make_unique<NullOutput>(bufferFrames, std::move(render));
     return backend::openOutput(id, bufferFrames, std::move(render), error);
 }

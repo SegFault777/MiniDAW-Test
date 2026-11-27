@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
-#include "../src/apple/MiniDAWBridge.h"
+#include "../src/apple/include/MiniDAWBridge.h"
 #include "../src/core/AudioIO.h"
 #include "../src/core/Base.h"
 

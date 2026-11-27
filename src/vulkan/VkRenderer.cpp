@@ -18,8 +18,7 @@
 #else
 #include <dlfcn.h>
 #if defined(__linux__)
-#define VK_USE_PLATFORM_XCB_KHR   // Linux: the window is an X11 window (xcb); the shell passes the connection and the window id
-#include <xcb/xcb.h>
+#define VK_USE_PLATFORM_XCB_KHR   // Linux: the window is an X11 window (xcb); the shell passes the connection and the window id (vulkan.h includes xcb.h for it)
 #endif
 #endif
 #include <vulkan/vulkan.h>

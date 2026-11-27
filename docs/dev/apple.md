@@ -6,7 +6,7 @@
 The windows and controls are native (SwiftUI), the places where SwiftUI is not enough use AppKit, and the timeline is drawn on the GPU with Metal. The engine is the same C++ as on every other platform, reached through a plain C interface, so no C++ crosses into Swift.
 
 ```
-SwiftUI views ── Engine.swift (ObservableObject) ── C bridge (src/apple/MiniDAWBridge.h) ── engine (src/core, src/dsp, src/platform)
+SwiftUI views ── Engine.swift (ObservableObject) ── C bridge (src/apple/include/MiniDAWBridge.h) ── engine (src/core, src/dsp, src/platform)
         └─ AppKit: file panels, key / scroll / pinch events, the MTKView subclass
         └─ Metal: ArrangementView.swift (regions, waveforms, ruler, playhead)
 ```
@@ -15,7 +15,7 @@ SwiftUI views ── Engine.swift (ObservableObject) ── C bridge (src/apple/
 | File | Role |
 | --- | --- |
 | `Package.swift` | Swift package: the C++ target `CMiniDAW` (`src/core`, `src/dsp`, `src/platform`, the bridge) and the executable `MiniDAW` (`apple/MiniDAW`). macOS 13+, C++20. |
-| `src/apple/MiniDAWBridge.h/.cpp` | The C interface: session, transport, tracks, mixer, regions, waveform peaks, import, project files, undo, sound output. **Tested** (`tests/bridge_tests.cpp`, runs on Linux). |
+| `src/apple/include/MiniDAWBridge.h`, `src/apple/MiniDAWBridge.cpp` | The C interface: session, transport, tracks, mixer, regions, waveform peaks, import, project files, undo, sound output. **Tested** (`tests/bridge_tests.cpp`, runs on Linux). |
 | `src/platform/AudioCoreAudio.cpp` | Core Audio output: the default output unit, 44.1 kHz float stereo (the system converts), and the device's I/O buffer asked for `bufferFrames` through `kAudioDevicePropertyBufferFrameSize`. No recording yet. |
 | `apple/MiniDAW/Engine.swift` | The `ObservableObject` that owns the session; everything the views show is a published copy that `refresh()` reads again; a 30 Hz timer polls the playhead and meters. |
 | `apple/MiniDAW/MiniDAWApp.swift` | The `App`: menu bar commands (open, save, import, undo, transport, new tracks), the `Settings` window (audio buffer size), the `NSOpenPanel` / `NSSavePanel` helpers. |

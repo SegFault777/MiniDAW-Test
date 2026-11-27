@@ -6,7 +6,11 @@ set -euo pipefail
 out="$1"; version="${2:-0.13}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
-swift build -c release --arch arm64 --arch x86_64          # one program for both kinds of Mac
+log="$(mktemp)"
+if ! swift build -c release --arch arm64 --arch x86_64 > "$log" 2>&1; then   # one program for both kinds of Mac
+  echo "swift build failed. The errors:"; grep -E "error:|fatal error:" "$log" | sort -u | head -80
+  echo "---- the last lines of the log ----"; tail -60 "$log"; exit 1
+fi
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MiniDAW"
 [ -x "$bin" ] || { echo "$bin was not built" >&2; exit 1; }
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

@@ -34,6 +34,7 @@ struct ArrangementView: NSViewRepresentable {
     func makeCoordinator() -> ArrangementRenderer { ArrangementRenderer() }
 
     func makeNSView(context: Context) -> ArrangementMTKView {
+        let engine = self.engine   // a local constant: the closures below capture it, not the view struct
         let view = ArrangementMTKView()
         let r = context.coordinator
         r.setup(view: view)
@@ -42,13 +43,14 @@ struct ArrangementView: NSViewRepresentable {
         view.isPaused = true
         view.enableSetNeedsDisplay = true
         view.clearColor = MTLClearColor(red: 0.11, green: 0.115, blue: 0.13, alpha: 1)
-        view.onTogglePlay = { [weak engine] in Task { @MainActor in engine?.togglePlay() } }
-        view.onSeek = { [weak engine] beats in Task { @MainActor in engine?.seek(beats) } }
-        view.onSelectTrack = { [weak engine] t in Task { @MainActor in engine?.selectedTrack = t } }
+        view.onTogglePlay = { Task { @MainActor in engine.togglePlay() } }
+        view.onSeek = { beats in Task { @MainActor in engine.seek(beats) } }
+        view.onSelectTrack = { t in Task { @MainActor in engine.selectedTrack = t } }
         return view
     }
 
     func updateNSView(_ view: ArrangementMTKView, context: Context) {
+        let engine = self.engine
         let r = context.coordinator
         r.tracks = engine.tracks
         r.position = engine.positionBeats
@@ -73,15 +75,20 @@ final class ArrangementMTKView: MTKView {
     }
 
     override func mouseDown(with event: NSEvent) { click(event) }
-    override func mouseDragged(with event: NSEvent) { if let r = renderer, convert(event.locationInWindow, from: nil).y < r.rulerHeight { click(event) } }
+    override func mouseDragged(with event: NSEvent) {
+        guard let r = renderer else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        if Float(bounds.height - p.y) < r.rulerHeight { click(event) }   // dragging on the ruler keeps seeking
+    }
 
     private func click(_ event: NSEvent) {
         guard let r = renderer else { return }
         let p = convert(event.locationInWindow, from: nil)
-        let y = bounds.height - p.y   // AppKit's origin is at the bottom left
-        let beat = Double((Float(p.x) + r.scrollX) / r.pixelsPerBeat)
+        let x = Float(p.x)
+        let y = Float(bounds.height - p.y)   // AppKit's origin is at the bottom left, ours at the top left
+        let beat = Double((x + r.scrollX) / r.pixelsPerBeat)
         if y < r.rulerHeight { onSeek?(max(0, beat)); return }
-        let lane = Int((Float(y) - r.rulerHeight + r.scrollY) / r.laneHeight)
+        let lane = Int((y - r.rulerHeight + r.scrollY) / r.laneHeight)
         onSelectTrack?(lane >= 0 && lane < r.tracks.count ? lane : nil)
         setNeedsDisplay(bounds)
     }

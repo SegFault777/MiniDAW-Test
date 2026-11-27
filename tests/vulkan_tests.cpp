@@ -874,7 +874,8 @@ int main(int argc, char** argv) {
         r.click(bx(2), laneY(2));
         const double dlen = s.regionBeats(s.snapshot()[2].regions[size_t(st.selectedRegion())]);
         CHECK(st.runCommand("Ripple Delete Region"));
-        double second2 = 1e9; for (const Region& g : s.snapshot()[2].regions) if (g.start > 3.0 && g.start < second2) second2 = g.start;
+        const auto afterRegs = s.snapshot()[2].regions;   // a copy: a range-for over snapshot()[2].regions would read the temporary after it is destroyed
+        double second2 = 1e9; for (const Region& g : afterRegs) if (g.start > 3.0 && g.start < second2) second2 = g.start;
         CHECK(std::fabs(second2 - (second - dlen)) < 1e-6 || second == 1e9);
         r.key('Z', ModCtrl);
         st.runCommand("Workspace: Mix"); r.frame(2); CHECK(!st.browserVisible() && !st.inspectorVisible() && st.dockTab() == DockTab::Mixer);

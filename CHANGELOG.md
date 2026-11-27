@@ -23,6 +23,13 @@ All notable changes to this project are documented in this file.
 - **`ctest` on Linux: `platform_tests` failed (plug-in list, Tremolo)**: the test scanned `/tmp/mdplugins`, which only `tests/run.sh` fills. CMake now builds the two example plug-ins (`md_tremolo`, `md_bitcrusher`) into `<build>/mdplugins` and passes that folder through `MINIDAW_TEST_PLUGINS`; the test reads it (default `/tmp/mdplugins`, so `run.sh` is unchanged).
 - **macOS jobs: "The configuration 'macos-14-arm64-us-default' is not supported"**: `build-unix.yml` uses `runs-on: macos-latest` instead of the retired `macos-14` label.
 
+- **`tests/run.sh` on Ubuntu: `xcb/xcb.h: No such file`**: `VkRenderer.cpp` included the xcb header itself, which the test job (it checks the file against a mock Vulkan header) does not have. The real Vulkan header includes it for `VK_USE_PLATFORM_XCB_KHR`; the mock declares the two xcb types it needs. Checked with `/usr/include/xcb` hidden.
+- **Linux packages: `stage.sh: Permission denied`**: the scripts lost their executable bit; the package scripts now call each other through `bash`.
+- **macOS, `platform_tests`**: the tests assumed that only the silent sound device exists. They now accept the system's devices when the machine has a sound system (one default device), and the tests that need a silent stream ask for `"null"` explicitly.
+- **macOS, `vulkan_tests` (line 878, only with libc++)**: the test looped over `s.snapshot()[2].regions`, a member of a temporary that is destroyed before the loop runs (undefined behaviour: it worked by luck with libstdc++). Reproduced with clang + libc++ and fixed by copying the regions first.
+- **A 64-frame buffer was raised to 128**: `Audio.cpp` clamped the buffer to at least 128 frames, so the 64 entry in Preferences did nothing. The minimum is 64 now.
+- **Apple version, `swift build`**: the likely compile errors were removed without being able to compile (overlapping access in `&buf, buf.count`, `CGFloat` against `Float`, a `[weak engine]` capture of a property, the header symlink replaced by the real file in `src/apple/include/`). `make-apple-app.sh` now prints the compiler's `error:` lines when `swift build` fails.
+
 ### Changed (speed)
 - **Synth** renders about 1.6 times faster: a polynomial sine instead of `std::sin` on doubles (error below -108 dB), the waveform switch moved out of the per-sample loop (templates), no library `fmod` in the square wave, the sub oscillator is skipped when it is off. The output differs from before by less than -124 dB.
 - **Playback of MIDI regions** no longer converts every note from beats to frames in every block: regions and notes that cannot start or end in the block are skipped first. The output is bit-identical (same checksum in `bench.cpp`).

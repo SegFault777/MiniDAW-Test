@@ -15,7 +15,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$(uname -m)" NO_STRIP=1
 appdir="$tmp/AppDir"
 mkdir -p "$appdir/usr/bin"
-"$here/stage.sh" "$variant" "$build" "$tmp/stage" > /dev/null
+bash "$here/stage.sh" "$variant" "$build" "$tmp/stage" > /dev/null
 cp -a "$tmp/stage/." "$appdir/usr/bin/"            # the program with loops, translations, shaders and fonts next to it
 rm -f "$appdir/usr/bin/minidaw.desktop" "$appdir/usr/bin/minidaw.png"
 sed "s/^Icon=.*/Icon=minidaw-$variant/" "$tmp/stage/minidaw.desktop" > "$tmp/minidaw-$variant.desktop"
