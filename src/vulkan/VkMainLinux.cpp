@@ -7,7 +7,11 @@
 //
 // Not there yet: typing with an input method (Korean, Japanese, Chinese: XIM / IBus / Fcitx), dragging files into the window (XDND),
 // plug-in hosting (VST3), and Wayland as a native window (it runs under XWayland).
+#include <execinfo.h>
+#include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/utsname.h>
 #include <sys/eventfd.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -159,6 +163,14 @@ public:
 
     bool hasFonts() const { return !m_regular.empty(); }
 
+    /// The font files that were read, for the start-up log.
+    std::string describe() const {
+        std::string d;
+        auto list = [&](const char* what, const std::vector<Face>& faces) { for (const Face& f : faces) d += std::string("  ") + what + ": " + f.path + "\n"; };
+        list("regular", m_regular); list("bold", m_bold); list("fallback", m_fallback);
+        return d;
+    }
+
     bool rasterize(std::uint32_t cp, bool bold, int px, vkui::GlyphBitmap& out) override {
         if (cp == ' ' || cp == 0xA0) { return spaceOf(bold, px, out); }
         if (const Hit h = find(cp, bold)) return h.font->rasterizeText(h.glyph, px, out) && (out.advance > 0 || true);
@@ -204,6 +216,64 @@ private:
 
     std::vector<Face> m_regular, m_bold, m_fallback;
 };
+
+// ------------------------------------------------------------------------------------------------------- errors and crashes
+/// Shows a message where the user will see it: a dialog (zenity, kdialog or xmessage), and always the terminal. A program that is started from the
+/// menu or the file manager has no terminal, and a window that disappears after a moment tells nothing.
+void showError(const std::string& title, const std::string& text) {
+    std::fprintf(stderr, "%s\n\n%s\n", title.c_str(), text.c_str());
+    if (haveCommand("zenity")) runCapture("zenity --error --no-markup --width=620 --title=" + shellQuote(title) + " --text=" + shellQuote(text) + " 2>/dev/null");
+    else if (haveCommand("kdialog")) runCapture("kdialog --error " + shellQuote(text) + " --title " + shellQuote(title) + " 2>/dev/null");
+    else if (haveCommand("xmessage")) runCapture("xmessage -center " + shellQuote(title + "\n\n" + text) + " 2>/dev/null");
+}
+
+char gCrashPath[1024];
+
+/// Signal handler: writes what it can (async-signal-safe calls only) into the crash file and to the terminal, then lets the signal do its work.
+void crashHandler(int sig) {
+    void* frames[64];
+    const int n = ::backtrace(frames, 64);
+    const char* name = sig == SIGSEGV ? "SIGSEGV (invalid memory access)" : sig == SIGABRT ? "SIGABRT (abort, usually an uncaught exception)" : sig == SIGBUS ? "SIGBUS" : sig == SIGFPE ? "SIGFPE" : sig == SIGILL ? "SIGILL (illegal instruction)" : "a signal";
+    const char head[] = "MiniDAW (Vulkan) crashed: ";
+    const char tail[] = "\nThe functions that were running, innermost first:\n";
+    for (int fd : {::open(gCrashPath, O_WRONLY | O_CREAT | O_TRUNC, 0644), 2}) {
+        if (fd < 0) continue;
+        if (::write(fd, head, sizeof head - 1) < 0) {}
+        if (::write(fd, name, std::strlen(name)) < 0) {}
+        if (::write(fd, tail, sizeof tail - 1) < 0) {}
+        ::backtrace_symbols_fd(frames, n, fd);
+        if (fd != 2) ::close(fd);
+    }
+    ::signal(sig, SIG_DFL);
+    ::raise(sig);
+}
+
+void installCrashHandlers(const std::string& dataDir) {
+    std::snprintf(gCrashPath, sizeof gCrashPath, "%s/vulkan-crash.log", dataDir.c_str());
+    for (int sig : {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL}) ::signal(sig, crashHandler);
+    std::set_terminate([] {
+        const char* what = "an exception that is not a std::exception";
+        std::string text;
+        try { if (auto e = std::current_exception()) std::rethrow_exception(e); } catch (const std::exception& ex) { text = ex.what(); what = text.c_str(); } catch (...) {}
+        std::fprintf(stderr, "MiniDAW (Vulkan): terminate called after an uncaught exception: %s\n", what);
+        std::abort();   // the crash handler writes the backtrace
+    });
+}
+
+std::string readFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+/// The things that decide whether a Vulkan window can work on this machine.
+std::string environmentReport() {
+    std::string r;
+    auto add = [&](const char* name) { const char* v = std::getenv(name); r += std::string("  ") + name + "=" + (v ? v : "(not set)") + "\n"; };
+    utsname u{};
+    if (::uname(&u) == 0) r += std::string("  kernel: ") + u.sysname + " " + u.release + " " + u.machine + "\n";
+    for (const char* v : {"XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "DISPLAY", "VK_ICD_FILENAMES", "VK_DRIVER_FILES", "VK_LOADER_DEBUG", "APPIMAGE", "APPDIR", "LD_LIBRARY_PATH", "LANG"}) add(v);
+    return r;
+}
 
 // ------------------------------------------------------------------------------------------------------------------- the app
 struct App {
@@ -592,6 +662,19 @@ void handleEvent(App& a, xcb_generic_event_t* ev) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    bool diagnose = false;
+    std::string fileArg;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--version") { std::printf("MiniDAW (Vulkan) %s\n", MINIDAW_VERSION); return 0; }
+        if (a == "--help" || a == "-h") {
+            std::printf("MiniDAW (Vulkan) %s\nUsage: minidaw-vulkan [--diagnose] [project or audio file]\n  --diagnose  open the window, print what Vulkan, the fonts and the session look like, and quit\n"
+                        "  The start-up log is kept in the data folder (vulkan-startup.log); MINIDAW_SCALE sets the interface scale on a HiDPI screen.\n", MINIDAW_VERSION);
+            return 0;
+        }
+        if (a == "--diagnose") diagnose = true;
+        else if (a.rfind("--", 0) != 0 && fileArg.empty()) fileArg = a;
+    }
     App app;
     gApp = &app;
     app.exeDir = selfExeDir();
@@ -600,14 +683,23 @@ int main(int argc, char** argv) {
     app.dataDir = paths.dataDir;   // "<program folder>/data" in a portable copy, else ~/.local/share/MiniDAW
     app.portable = paths.portable;
     makeDirs(app.dataDir);
+    installCrashHandlers(app.dataDir);
+    {   // the last run crashed: say so, once, and keep the file for a bug report
+        const std::string crash = readFile(gCrashPath);
+        if (!crash.empty()) {
+            std::rename(gCrashPath, (std::string(gCrashPath) + ".old").c_str());
+            showError("MiniDAW (Vulkan) crashed the last time", crash + "\n(Saved as " + gCrashPath + ".old. Please send it with the start-up log: " + app.dataDir + "/vulkan-startup.log)");
+        }
+    }
     app.settingsPath = app.dataDir + "/vulkan-settings.ini";
     loadSettings(app);
     if (!fileExists(app.settingsPath)) saveSettings(app);
 
     // fonts
     auto source = std::make_unique<TtfFontSource>();
+    const std::string fontReport = source->describe();
     if (!source->hasFonts()) {
-        std::fprintf(stderr, "MiniDAW: no TrueType font was found. Install one: sudo apt install fonts-dejavu-core\n");
+        showError("MiniDAW (Vulkan) cannot start", "No TrueType font was found. Install one (Arch: sudo pacman -S ttf-dejavu, Debian / Ubuntu: sudo apt install fonts-dejavu-core), or use the Qt version.");
         return 1;
     }
     app.fonts = std::make_shared<vkui::Fonts>(std::move(source));
@@ -715,7 +807,7 @@ int main(int argc, char** argv) {
     int screenNum = 0;
     app.conn = xcb_connect(nullptr, &screenNum);
     if (!app.conn || xcb_connection_has_error(app.conn)) {
-        std::fprintf(stderr, "MiniDAW: cannot connect to the X server (is DISPLAY set? On Wayland, XWayland must be running).\n");
+        showError("MiniDAW (Vulkan) cannot start", "It cannot connect to the X server (DISPLAY is " + std::string(std::getenv("DISPLAY") ? std::getenv("DISPLAY") : "not set") + "). On a Wayland desktop XWayland must be running; the Qt version (minidaw-qt) runs natively on Wayland.");
         return 1;
     }
     {
@@ -750,7 +842,7 @@ int main(int argc, char** argv) {
     xcb_change_property(app.conn, XCB_PROP_MODE_REPLACE, app.window, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 8, sizeof klass, klass);
     setTitle(app, std::string("MiniDAW ") + MINIDAW_VERSION + " (Vulkan)");
     if (!setupKeyboard(app)) {
-        std::fprintf(stderr, "MiniDAW: cannot read the keyboard layout from the X server.\n");
+        showError("MiniDAW (Vulkan) cannot start", "It cannot read the keyboard layout from the X server (the XKB extension is missing or refused).");
         return 1;
     }
     {   // tell the server which keyboard changes we want to hear about
@@ -767,10 +859,19 @@ int main(int argc, char** argv) {
     app.renderer->resize(app.width, app.height);
     {
         std::string err;
-        if (!app.renderer->init(app.conn, reinterpret_cast<void*>(std::uintptr_t(app.window)), app.exeDir + "/shaders", err)) {
-            std::fprintf(stderr, "MiniDAW (Vulkan) could not start:\n\n%s\n\nStart minidaw-qt (the Qt version) instead.\n", err.c_str());
+        const bool ok = app.renderer->init(app.conn, reinterpret_cast<void*>(std::uintptr_t(app.window)), app.exeDir + "/shaders", err);
+        // the log of this start: kept in the data folder, so that "the window disappears" can be looked at afterwards
+        std::string report = std::string("MiniDAW (Vulkan) ") + MINIDAW_VERSION + (ok ? ": started\n" : ": FAILED to start\n") + environmentReport() + "Vulkan:\n" + app.renderer->diagnostics() +
+                             "Fonts:\n" + fontReport + "Window: " + std::to_string(app.width) + "x" + std::to_string(app.height) + ", scale " + std::to_string(uiScale(app)) + "\n";
+        if (!ok) report += "Error: " + err + "\n";
+        { std::ofstream(app.dataDir + "/vulkan-startup.log", std::ios::trunc) << report; }
+        if (!ok) {
+            showError("MiniDAW (Vulkan) could not start", err + "\n\nWhat it found:\n" + app.renderer->diagnostics() + "\nThe full log is " + app.dataDir + "/vulkan-startup.log\nThe Qt version (minidaw-qt) does not need Vulkan.");
             return 1;
         }
+        if (diagnose) { std::printf("%s", report.c_str()); return 0; }
+        if (std::getenv("MINIDAW_LOG")) std::fprintf(stderr, "%s", report.c_str());
+        if (std::getenv("MINIDAW_TEST_CRASH")) ::raise(SIGSEGV);   // to try the crash report
     }
 
     app.session.setAutosaveDir(app.dataDir + "/autosave");
@@ -781,7 +882,7 @@ int main(int argc, char** argv) {
         if (app.session.loadProject(app.session.autosavePath(), &e)) { app.session.markRecovered(); app.studio->message("MiniDAW did not close properly last time: restored the autosaved project."); }
     }
     { std::ofstream(lock) << "running"; }
-    app.studio->openAny(argc >= 2 ? argv[1] : "");   // a project or an audio file given on the command line
+    app.studio->openAny(fileArg);   // a project or an audio file given on the command line
     platform::scanNativePlugins({app.exeDir + "/plugins", app.dataDir + "/plugins"});
 
     // ---- the main loop: X events, work from other threads, timers, then a frame when something changed

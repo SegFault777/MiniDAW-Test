@@ -87,6 +87,7 @@ if(MINIDAW_BUILD_VULKAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "${CMA
     add_executable(MiniDAWVulkan ${VK_SOURCES})
     set_target_properties(MiniDAWVulkan PROPERTIES OUTPUT_NAME "minidaw-vulkan")
     target_link_libraries(MiniDAWVulkan PRIVATE minidaw_engine PkgConfig::XCB)
+    target_link_options(MiniDAWVulkan PRIVATE -rdynamic)   # function names in the crash report (backtrace_symbols); they survive strip --strip-unneeded
     target_include_directories(MiniDAWVulkan PRIVATE ${Vulkan_INCLUDE_DIRS})
     # the shaders, compiled to SPIR-V next to the program (the program looks in ./shaders)
     set(SHADER_DIR "${CMAKE_BINARY_DIR}/shaders")

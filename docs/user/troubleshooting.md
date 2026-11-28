@@ -36,6 +36,13 @@ The project was saved by a newer version than the one you run. It opens with eve
 ## Linux: no sound
 The status bar names the device that is open; "Silent device" means that no sound device could be opened. Check that ALSA has a device (`aplay -l`), and that no other program has it exclusively. With PipeWire or PulseAudio, the device **pipewire** / **pulse** (File > Preferences > Output device) or **System default** is the right one. Under a sandbox (Flatpak, Snap) the sound server must be reachable.
 
+## Linux (Vulkan version): the window appears for a moment and disappears
+The program has quit, and without a terminal you do not see why. Since v0.13 it says so itself: a **dialog** names the problem (no Vulkan driver, no graphics card that can show the window, a missing font ...), and a crash is reported at the next start. Both also go to files in `~/.local/share/MiniDAW/`: `vulkan-startup.log` (what Vulkan, the fonts and the session look like, one line per step) and `vulkan-crash.log.old` (where it crashed). For a bug report, run it from a terminal:
+```
+./MiniDAW-<version>-vulkan-x86_64.AppImage --diagnose        (or: minidaw-vulkan --diagnose)
+```
+and send the output, or the log file. `MINIDAW_LOG=1` prints the same on every start. On **Arch Linux** the pieces are: `vulkan-icd-loader` and the driver of the graphics card (`vulkan-radeon`, `vulkan-intel` or `nvidia-utils`), `alsa-lib`, `libxkbcommon-x11`, a font (`ttf-dejavu`) and `zenity` or `kdialog` for the dialogs. On a **Wayland** desktop (KDE Plasma 6 and others) the program runs through XWayland; if that is the problem, use the Qt version (`minidaw-qt`), which runs natively on Wayland.
+
 ## Linux (Vulkan version): "Vulkan is not installed" or a blank window
 Install a Vulkan driver for the graphics card: `sudo apt install libvulkan1 mesa-vulkan-drivers` (NVIDIA: the proprietary driver). `vulkaninfo --summary` should list a device. Without one, use the Qt version (`minidaw-qt`).
 

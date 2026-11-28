@@ -27,6 +27,8 @@ public:
     /// Draws one frame. Returns false when nothing was presented (minimised window, swap chain being rebuilt): try again.
     bool render(const DrawList& list, const Fonts& fonts, Color clear);
     std::string gpuName() const;
+    /// What the start-up found and did (loader, graphics cards, queues, window surface, swap chain), one line each: for log files and bug reports.
+    const std::string& diagnostics() const;
     int width() const;
     int height() const;
 

@@ -37,6 +37,11 @@ jobs:
           cmake --build build
       - name: Run the tests
         run: ctest --test-dir build --output-on-failure
+      - name: The Vulkan version starts (software Vulkan on a virtual screen)
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb fonts-dejavu-core zenity
+          xvfb-run -a env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json HOME="$RUNNER_TEMP/home" build/minidaw-vulkan --diagnose | tee diagnose.txt
+          grep -q "start-up complete" diagnose.txt
       - name: Packages
         run: |
           bash packaging/linux/fetch-tools.sh
