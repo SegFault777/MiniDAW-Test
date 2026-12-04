@@ -518,4 +518,39 @@ std::string detectChord(const std::vector<int>& pitches) {
     return s;
 }
 
+std::vector<Note> flamNotes(const std::vector<Note>& notes, double spacing, int velocityPercent) {
+    spacing = std::clamp(spacing, 0.005, 1.0);
+    velocityPercent = std::clamp(velocityPercent, 1, 100);
+    std::vector<Note> out;
+    out.reserve(notes.size() * 2);
+    for (const Note& n : notes) {
+        Note g = n;
+        g.start = std::max(0.0, n.start - spacing);
+        g.length = std::max(0.005, n.start - g.start);
+        if (n.start <= 0.0) g.length = 0.005;   // nothing before the region start: a tiny grace note on the beat itself
+        g.velocity = std::clamp(n.velocity * velocityPercent / 100, 1, 127);
+        out.push_back(g);
+        out.push_back(n);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+    return out;
+}
+
+std::vector<Note> chopNotes(const std::vector<Note>& notes, int parts) {
+    parts = std::clamp(parts, 2, 32);
+    std::vector<Note> out;
+    out.reserve(notes.size() * size_t(parts));
+    for (const Note& n : notes) {
+        const double piece = n.length / parts;
+        for (int k = 0; k < parts; ++k) {
+            Note c = n;
+            c.start = n.start + piece * k;
+            c.length = piece;
+            out.push_back(c);
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+    return out;
+}
+
 }  // namespace core

@@ -213,6 +213,26 @@ public:
     /// Cuts an audio region at its transients; with conformGrid > 0 the pieces move toward the grid by 'strength'. Returns the piece count.
     int separateAtTransients(int t, int r, double sensitivity = 0.5, double conformGrid = 0, double strength = 1.0);
 
+    // ---- v0.13: features borrowed from other DAWs (all of them one undo step) ----
+    // FL Studio: Flam and Chop Notes (see MidiOps.h).
+    bool flamRegion(int t, int r, double spacing, int velocityPercent);
+    bool chopRegion(int t, int r, int parts);
+    // Ableton Live: Insert Silence / Delete Time. The span [beat, beat + beats) of EVERY track: regions after it move later / earlier,
+    // regions that cross it are cut. Markers behind the span move with them. Returns false when nothing changed.
+    bool insertSilence(double beat, double beats);
+    bool deleteTime(double beat, double beats);
+    // Logic Pro: stretches an audio region so that it starts at the left locator and ends at the right one (follows the tempo afterwards).
+    bool fitRegionToLocators(int t, int r);
+    // Pro Tools: cuts a region at the locators (returns the number of pieces, 0 when the locators do not cross the region),
+    // keeps only the part inside the locators, and makes the overlap of neighbouring audio regions a crossfade.
+    int separateRegionAtLocators(int t, int r);
+    bool trimRegionToLocators(int t, int r);
+    int autoCrossfade(int t);
+    // Cubase: transposes every region of a track (MIDI notes, or the pitch of audio regions; Drummer regions stay), and splits a MIDI region
+    // into one region per pitch (returns how many regions were made, 0 when the region has fewer than two pitches).
+    bool transposeTrack(int t, int semitones);
+    int dissolveRegionByPitch(int t, int r);
+
 
     // ---- Markers (kept sorted by position) ----
     std::vector<Marker> markers() const;
@@ -331,6 +351,8 @@ private:
     void setTempoMap(std::shared_ptr<const dsp::TempoMap> map, bool commit);
     bool writeProject(const std::string& path, bool autosave, std::string* error);
     void ensureScratch(size_t need);
+    /// Cuts a region in two at a beat (pure: no lock, no undo). False when the beat is not inside the region.
+    bool splitPieces(const Region& orig, double atBeat, const dsp::TempoMap& tm, Region& a, Region& b) const;
     bool editNotes(int t, int r, const std::function<std::vector<Note>(const std::vector<Note>&, double regionBeats)>& edit);
 
     Hooks m_hooks;

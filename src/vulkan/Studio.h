@@ -265,7 +265,7 @@ private:
     void openDialog(const std::string& title, std::vector<DlgField> fields, std::function<void(const std::vector<DlgField>&)> onOk, const std::string& okLabel = "OK");
     void drawDialog();
     void finishDialog(bool ok);
-    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose();
+    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack();
     void dlgVelocityRamp(); void dlgScaleVelocity(); void dlgFixedLength(); void dlgStripSilence(); void dlgNormalize(); void dlgFlex(); void dlgFades();
     void dlgTempo(); void dlgTimeSignature(); void dlgBounce(); void dlgImportMidi(); void dlgPreferences(); void dlgAbout(); void dlgRenameTrack(int t); void dlgRenameRegion();
     void dlgRiff(); void dlgLogical(); void dlgGroove(); void dlgAdaptTempo(); void dlgBeatDetective(); void dlgAux(int bus); void dlgSnapshotName(int index); void rollRiff();

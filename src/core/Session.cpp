@@ -420,19 +420,11 @@ bool Session::trimRegionEnd(int t, int r, double atBeat) {
     return true;
 }
 
-void Session::splitRegion(int t, int r, double atBeat) {
-    checkpoint();
-    const auto tm = tempoMap();
-    Region a, b;
-    {
-        std::lock_guard<std::mutex> l(m_mutex);
-        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return;
-        a = m_tracks[size_t(t)].regions[size_t(r)];
-    }
-    const double len = regionBeats(a), rel = atBeat - a.start;
-    if (rel <= 0.01 || rel >= len - 0.01) return;
-    const Region orig = a;
-    b = a;
+bool Session::splitPieces(const Region& orig, double atBeat, const dsp::TempoMap& tm, Region& a, Region& b) const {
+    const double len = regionBeats(orig), rel = atBeat - orig.start;
+    if (rel <= 0.01 || rel >= len - 0.01) return false;
+    a = orig;
+    b = orig;
     b.start = atBeat;
     if (orig.midi) {
         a.lengthBeats = rel;
@@ -445,15 +437,15 @@ void Session::splitRegion(int t, int r, double atBeat) {
             else a.notes.push_back(n);
         }
     } else {
-        const i64 rf = i64(std::llround(tm->beatToFrame(atBeat) - tm->beatToFrame(orig.start)));
-        if (rf <= 0 || rf >= orig.frames) return;
+        const i64 rf = i64(std::llround(tm.beatToFrame(atBeat) - tm.beatToFrame(orig.start)));
+        if (rf <= 0 || rf >= orig.frames) return false;
         if (orig.flexed()) {   // split the source proportionally and stretch both halves again
             const i64 sf = orig.srcOffset + i64(std::llround(double(rf) / double(orig.frames) * double(orig.srcFrames)));
             a.srcFrames = sf - orig.srcOffset;
             b.srcOffset = sf;
             b.srcFrames = orig.srcOffset + orig.srcFrames - sf;
-            applyFlex(a, tm->bpmAt(a.start));
-            applyFlex(b, tm->bpmAt(b.start));
+            applyFlex(a, tm.bpmAt(a.start));
+            applyFlex(b, tm.bpmAt(b.start));
         } else {
             a.frames = rf;
             a.srcFrames = rf;
@@ -464,6 +456,19 @@ void Session::splitRegion(int t, int r, double atBeat) {
         }
         a.fadeOut = 0;   // fades stay on the outer edges of the two halves
         b.fadeIn = 0;
+    }
+    return true;
+}
+
+void Session::splitRegion(int t, int r, double atBeat) {
+    checkpoint();
+    const auto tm = tempoMap();
+    Region a, b;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return;
+        const Region orig = m_tracks[size_t(t)].regions[size_t(r)];
+        if (!splitPieces(orig, atBeat, *tm, a, b)) return;
     }
     {
         std::lock_guard<std::mutex> l(m_mutex);

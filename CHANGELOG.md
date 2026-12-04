@@ -18,6 +18,12 @@ All notable changes to this project are documented in this file.
 - `core::DenormalGuard` (`src/core/Denormals.h`): the engine flushes denormal numbers to zero while it renders (x86 and ARM64), the way audio programs usually do. A benchmark of effect tails (`bench tail`) showed no difference on the test machine, so this is a precaution, not a measured gain.
 - Documentation: `docs/dev/cross-platform.md`, `docs/dev/apple.md`, Linux and macOS in `docs/user/installation.md` and `troubleshooting.md`.
 
+### Added (the 25 functions: step 2 of 3, timeline and MIDI functions; wip8)
+- **Twelve functions** (`src/core/Features13.cpp`, `MidiOps.cpp`; commands in `StudioCommands.cpp`, dialogs in `StudioDialogs.cpp`): Insert Silence and Delete Time (Ableton Live), Fit Region to Locators (Logic Pro), Flam and Chop Notes (FL Studio), Separate Region at Locators, Repeat Region..., Auto Crossfade and Trim Region to Locators (Pro Tools), Transpose Track, Dissolve Region by Pitch and Move Region to Playhead (Cubase). Described in `docs/user/editing.md`.
+- `Session::splitPieces`: the cutting of a region is now a pure function (no lock, no undo step), so a function that cuts on several tracks is still one undo step. `splitRegion` uses it.
+- `testV013Features` (`tests/core_tests.cpp`): checks the results, e.g. the notes of a cut region, the marker positions after Insert Silence and Delete Time, the stretched length after Fit Region to Locators (2 s for 4 beats at 120 BPM), the fades of Auto Crossfade, undo steps (one each) and refusals.
+- Still to do: Quick Swipe Comping (Logic Pro) and Elastic Quantize (Pro Tools).
+
 ### Added (the 25 functions: step 1 of 3, the thirteen effects; wip7)
 - **Thirteen new effects** (`src/dsp/EffectsExtra.cpp`), taken from five DAWs: Utility, Auto Pan, Beat Repeat (Ableton Live); Phaser, Flanger, Tremolo, Ring Shifter (Logic Pro); Maximizer (Soundgoodizer), Gater (Gross Beat), Ping-Pong Delay (FL Studio); Gate (Pro Tools Dyn3 Expander/Gate); De-esser, Stereo Enhancer (Cubase). They appear in the browser and in the insert menu (`insertEffectIds()`), and are described in `docs/user/mixing-and-effects.md`.
 - **Tempo for effects**: `dsp::Effect::setTempo(bpm)`; `Session::renderBlock` tells every insert and aux effect the tempo at the start of the block, so Sync, Gater and Beat Repeat follow tempo changes.

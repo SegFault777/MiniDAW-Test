@@ -69,6 +69,21 @@ The **gain** and the **fade in / out** of an audio region are set in the inspect
 | **Pro Tools** | **Tab to Transient** (`Tab` / `Shift+Tab`) | Jumps the playhead to the next / previous hit of the selected audio region. |
 | **Pro Tools** | **Beat Detective...** (Region menu) | Cuts an audio region at its transients and can pull the pieces onto the grid (conform). |
 
+## More functions from other DAWs (v0.13, Vulkan version)
+All of them are in the command palette (`Ctrl+K`) and the menus named below; each one is a single undo step. "Locators" are the left and right ends of the cycle range.
+| From | Function | What it does |
+| --- | --- | --- |
+| **Ableton Live** | **Insert Silence at Locators** / **Delete Time at Locators** (Edit menu) | Opens or closes a gap of the locator length on **every** track. Regions that cross the edge are cut; markers behind it move with the music. |
+| **Logic Pro** | **Fit Region to Locators** (Region menu) | Stretches the selected audio region so that it starts at the left locator and ends at the right one. The region follows the tempo afterwards. |
+| **FL Studio** | **Flam...** (MIDI menu) | Adds a quieter grace note of the same pitch a few ticks (960 per beat) before every note. |
+| **FL Studio** | **Chop Notes...** (MIDI menu) | Cuts every note into 2 to 32 equal pieces that retrigger (stutter effect). |
+| **Pro Tools** | **Separate Region at Locators**, **Trim Region to Locators** (Region menu) | Cuts the region at both locators, or throws away everything outside them. |
+| **Pro Tools** | **Repeat Region...** (Region menu) | Puts the number of copies you type (1 to 64) directly behind the region. |
+| **Pro Tools** | **Auto Crossfade** (Region menu) | Where audio regions of the track overlap, the earlier one fades out and the later one fades in over the overlap. |
+| **Cubase** | **Transpose Track...** (Track menu) | Moves every region of the track: the notes of MIDI regions, the pitch of audio regions. Drummer regions are left alone. |
+| **Cubase** | **Dissolve Region by Pitch** (MIDI menu) | Splits a MIDI region into one region per pitch, each named after its note (they lie on top of each other on the same track). |
+| **Cubase** | **Move Region to Playhead** (Region menu) | Moves the selected region so that it starts at the playhead. |
+
 ## Piano roll
 Double-click a MIDI region, or open the **Piano Roll** tab (`P`, Native) / **Editor** tab (`E`, Vulkan).
 

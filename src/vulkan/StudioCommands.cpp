@@ -93,6 +93,14 @@ void Studio::registerCommands() {
     addCmd("Edit", "~Delete Region (Backspace)", "Backspace", KeyBackspace, 0, [this] { deleteSelectedRegion(); }, reg);
     sep("Edit");
     addCmd("Edit", "Ripple Delete Region", "Shift+Del", KeyDelete, S, [this] { rippleDelete(); }, reg);                                                                // Pro Tools Shuffle
+    addCmd("Edit", "Insert Silence at Locators", "", 0, 0, [this] {                                                                  // Ableton Live
+        m_s.insertSilence(m_s.loopA(), m_s.loopB() - m_s.loopA());
+        message("Silence inserted: everything behind the left locator moved later.");
+    });
+    addCmd("Edit", "Delete Time at Locators", "", 0, 0, [this] {                                                                     // Ableton Live
+        m_s.deleteTime(m_s.loopA(), m_s.loopB() - m_s.loopA());
+        message("Time deleted: everything behind the right locator moved earlier.");
+    });
     addCmd("Edit", "Split at Playhead", "S", 'S', 0, [this] { splitAtPlayhead(); });
     addCmd("Edit", "Join Regions", "Ctrl+J", 'J', C, sel([this](int t, int r) { m_s.joinRegions(t, r); }), reg);
     addCmd("Edit", "Mute Region", "Ctrl+Shift+M", 'M', C | S, [this] { const bool now = !region()->mute; m_s.muteRegions(selectionList(), now); }, reg);
@@ -101,6 +109,7 @@ void Studio::registerCommands() {
     addCmd("Edit", "Nudge Region Right", "Alt+Right", KeyRight, A, sel([this](int t, int r) { m_s.moveRegion(t, r, region()->start + (m_snapOn ? gridBeats() : 0.25)); }), reg);
 
     // ------------------------------------------------------------------------------------------------ Track
+    addCmd("Track", "Transpose Track...", "", 0, 0, [this] { dlgTransposeTrack(); }, trk);                      // Cubase
     addCmd("Track", "New Audio Track", "Ctrl+Alt+A", 'A', C | A, [this] { addTrack(core::TrackType::Audio); });
     addCmd("Track", "New Software Instrument Track", "Ctrl+Alt+S", 'S', C | A, [this] { addTrack(core::TrackType::Instrument); });
     addCmd("Track", "New Drum Machine Track", "Ctrl+Alt+M", 'M', C | A, [this] { addTrack(core::TrackType::Drums); });
@@ -156,6 +165,21 @@ void Studio::registerCommands() {
     sep("Region");
     addCmd("Region", "Adapt Project Tempo to Region...", "", 0, 0, [this] { dlgAdaptTempo(); }, audio);          // Logic Pro
     addCmd("Region", "Beat Detective...", "", 0, 0, [this] { dlgBeatDetective(); }, audio);                       // Pro Tools
+    addCmd("Region", "Separate Region at Locators", "", 0, 0, sel([this](int t, int r) {                           // Pro Tools
+        const int n = m_s.separateRegionAtLocators(t, r);
+        message(n > 0 ? fmt("Region cut into %1 pieces.", std::to_string(n)) : "The locators do not cross this region.");
+    }), reg);
+    addCmd("Region", "Trim Region to Locators", "", 0, 0, sel([this](int t, int r) {                               // Pro Tools
+        if (!m_s.trimRegionToLocators(t, r)) message("The locators have to enclose part of this region.");
+        else m_selRegion = std::min(m_selRegion, std::max(0, int(m_tracks[size_t(t)].regions.size()) - 1));
+    }), reg);
+    addCmd("Region", "Fit Region to Locators", "", 0, 0, sel([this](int t, int r) {                                // Logic Pro
+        if (m_s.fitRegionToLocators(t, r)) message("Region stretched to the locators.");
+        else message("Fitting needs an audio region and the locators set.");
+    }), audio);
+    addCmd("Region", "Repeat Region...", "", 0, 0, [this] { dlgRepeatRegion(); }, reg);                            // Pro Tools
+    addCmd("Region", "Auto Crossfade", "", 0, 0, sel([this](int t, int) { m_s.autoCrossfade(t); }), audio);         // Pro Tools
+    addCmd("Region", "Move Region to Playhead", "", 0, 0, sel([this](int t, int r) { m_s.moveRegion(t, r, m_s.positionBeats()); }), reg);   // Cubase
     addCmd("Region", "Tab to Next Transient", "Tab", KeyTab, 0, [this] { tabTransient(true); });                  // Pro Tools
     addCmd("Region", "Tab to Previous Transient", "Shift+Tab", KeyTab, S, [this] { tabTransient(false); });       // Pro Tools
 
@@ -186,6 +210,12 @@ void Studio::registerCommands() {
     }, midi);
     addCmd("MIDI", "Retrograde", "", 0, 0, sel([this](int t, int r) { m_s.retrogradeRegion(t, r); }), midi);
     addCmd("MIDI", "Invert Pitches", "", 0, 0, sel([this](int t, int r) { m_s.invertRegion(t, r); }), midi);
+    addCmd("MIDI", "Flam...", "", 0, 0, [this] { dlgFlam(); }, midi);                                              // FL Studio
+    addCmd("MIDI", "Chop Notes...", "", 0, 0, [this] { dlgChop(); }, midi);                                        // FL Studio
+    addCmd("MIDI", "Dissolve Region by Pitch", "", 0, 0, sel([this](int t, int r) {                                // Cubase
+        const int n = m_s.dissolveRegionByPitch(t, r);
+        message(n > 0 ? fmt("Region split into %1 regions, one per pitch.", std::to_string(n)) : "This region has fewer than two different pitches.");
+    }), midi);
     addCmd("MIDI", "Repeat Region 4 Times", "", 0, 0, sel([this](int t, int r) { m_s.repeatRegion(t, r, 4); }), midi);
     addCmd("MIDI", "Convert Drum Pattern to MIDI Region", "", 0, 0, [this] { const int n = m_s.convertPatternToMidi(m_selTrack, 4); if (n >= 0) message("Pattern converted to a MIDI region."); },
            [this] { return m_selTrack >= 0 && m_selTrack < int(m_tracks.size()) && m_tracks[size_t(m_selTrack)].type == core::TrackType::Drums; });

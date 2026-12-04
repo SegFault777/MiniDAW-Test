@@ -164,4 +164,12 @@ std::vector<Note> doublePattern(const std::vector<Note>& notes, double regionBea
 /// Name of the chord the pitches form ("C", "Am", "G7", "Cmaj7", "C/E"), or "" when they do not form a known chord.
 std::string detectChord(const std::vector<int>& pitches);
 
+// ---- v0.13: FL Studio style note tools ----
+
+/// FL Studio Flam: every note gets a quieter grace note of the same pitch 'spacing' beats before it (it ends where the main note starts).
+/// A note closer than 'spacing' to the region start gets its grace note at beat 0. 'velocityPercent' (1 .. 100) is the grace note's velocity relative to the main note.
+std::vector<Note> flamNotes(const std::vector<Note>& notes, double spacing, int velocityPercent);
+/// FL Studio Chop: every note is cut into 'parts' (2 .. 32) equal pieces that retrigger one after another.
+std::vector<Note> chopNotes(const std::vector<Note>& notes, int parts);
+
 }  // namespace core

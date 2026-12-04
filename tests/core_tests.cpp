@@ -2028,10 +2028,135 @@ static void testMoveRegions() {
     }
 }
 
+static void testV013Features() {
+    // ---- FL Studio: Flam and Chop (pure) ----
+    {
+        std::vector<Note> n{{60, 1.0, 0.5, 100}, {64, 0.0, 1.0, 80}};
+        const auto f = flamNotes(n, 0.0625, 50);
+        CHECK(f.size() == 4);
+        CHECK(f[0].pitch == 64 && f[0].start == 0.0 && f[0].length < 0.01);          // at the region start there is no room: a tiny grace note
+        CHECK(f[1].pitch == 64 && f[1].start == 0.0 && f[1].velocity == 80);
+        CHECK(f[2].pitch == 60 && std::fabs(f[2].start - 0.9375) < 1e-9 && std::fabs(f[2].length - 0.0625) < 1e-9 && f[2].velocity == 50);   // ends where the main note starts
+        CHECK(f[3].start == 1.0 && f[3].velocity == 100);
+        const auto c = chopNotes({{60, 1.0, 1.0, 90}}, 4);
+        CHECK(c.size() == 4);
+        for (int i = 0; i < 4; ++i) CHECK(std::fabs(c[size_t(i)].start - (1.0 + 0.25 * i)) < 1e-9 && std::fabs(c[size_t(i)].length - 0.25) < 1e-9 && c[size_t(i)].velocity == 90);
+        CHECK(chopNotes({{60, 0, 1, 90}}, 1000).size() == 32 && chopNotes({{60, 0, 1, 90}}, 0).size() == 2);   // clamped
+    }
+    // ---- Ableton Live: Insert Silence / Delete Time; Cubase: dissolve and transpose track ----
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const int a = s.addTrack(TrackType::Instrument, "A");
+        const int b = s.addTrack(TrackType::Instrument, "B");
+        const int r0 = s.addMidiRegion(a, 0, 4), r1 = s.addMidiRegion(a, 8, 4), r2 = s.addMidiRegion(b, 2, 8);
+        s.setRegionNotes(a, r0, {{60, 0, 1, 100}, {64, 3, 1, 100}});
+        (void)r1; (void)r2;
+        s.addMarker(6, "m6"); s.addMarker(12, "m12");
+        const std::size_t d = s.undoDepth();
+        CHECK(s.insertSilence(2, 4));                                    // cuts region A0 at beat 2 and moves what is behind by 4
+        CHECK(s.undoDepth() == d + 1);                                   // ONE undo step for all tracks
+        auto sn = s.snapshot();
+        CHECK(sn[size_t(a)].regions.size() == 3);
+        CHECK(sn[size_t(a)].regions[0].start == 0 && sn[size_t(a)].regions[0].lengthBeats == 2);
+        CHECK(sn[size_t(a)].regions[1].start == 6 && sn[size_t(a)].regions[1].lengthBeats == 2);
+        CHECK(sn[size_t(a)].regions[1].notes.size() == 1 && sn[size_t(a)].regions[1].notes[0].pitch == 64 && sn[size_t(a)].regions[1].notes[0].start == 1);   // the note at beat 3 is 1 beat into the second piece
+        CHECK(sn[size_t(a)].regions[2].start == 12);
+        CHECK(sn[size_t(b)].regions.size() == 1 || sn[size_t(b)].regions.size() == 2);   // B starts exactly at the cut: it only moves (no cut, region begins at 2)
+        CHECK(sn[size_t(b)].regions[0].start == 6);
+        const auto mk = s.markers();
+        CHECK(mk.size() == 2 && mk[0].beat == 10 && mk[1].beat == 16);
+        s.undo();
+        CHECK(s.snapshot()[size_t(a)].regions.size() == 2 && s.markers()[0].beat == 6);
+        // Delete Time removes the span and closes the gap, regions that cross it lose that part
+        CHECK(s.deleteTime(2, 8));                                       // beats 2..10: A0 keeps 0..2, A1 (8..12) keeps 10..12 -> moves to 2, B (2..10) is gone
+        sn = s.snapshot();
+        CHECK(sn[size_t(a)].regions.size() == 2 && sn[size_t(a)].regions[0].start == 0 && sn[size_t(a)].regions[0].lengthBeats == 2);
+        CHECK(sn[size_t(a)].regions[1].start == 2 && sn[size_t(a)].regions[1].lengthBeats == 2);
+        CHECK(sn[size_t(b)].regions.empty());
+        const auto mk2 = s.markers();
+        CHECK(mk2.size() == 2 && mk2[0].beat == 2 && mk2[1].beat == 4);   // m6 was inside the span: moved to its start; m12 moved by 8
+        CHECK(!s.deleteTime(-1, 4) && !s.insertSilence(0, 0));
+        s.undo();
+        // Dissolve by pitch
+        s.setRegionNotes(a, 0, {{60, 0, 1, 100}, {64, 1, 1, 90}, {60, 2, 1, 80}});
+        CHECK(s.dissolveRegionByPitch(a, 0) == 2);
+        sn = s.snapshot();
+        CHECK(sn[size_t(a)].regions.size() == 3 && sn[size_t(a)].regions[0].notes.size() == 2 && sn[size_t(a)].regions[1].notes.size() == 1);
+        CHECK(sn[size_t(a)].regions[0].start == 0 && sn[size_t(a)].regions[1].start == 0 && sn[size_t(a)].regions[0].lengthBeats == 4);
+        CHECK(sn[size_t(a)].regions[0].name.find("C4") != std::string::npos && sn[size_t(a)].regions[1].name.find("E4") != std::string::npos);
+        CHECK(s.dissolveRegionByPitch(a, 0) == 0);                       // one pitch only: nothing to do
+        // Transpose Track: MIDI notes move, Drummer regions stay
+        const int dr = s.addTrack(TrackType::Drummer, "D");
+        const int rd = s.addDrummerRegion(dr, 0, 2);
+        (void)rd;
+        const auto before = s.snapshot()[size_t(dr)].regions[0].notes;
+        CHECK(s.transposeTrack(a, 3));
+        CHECK(s.snapshot()[size_t(a)].regions[0].notes[0].pitch == 63);
+        CHECK(!s.transposeTrack(a, 0) && !s.transposeTrack(99, 3));
+        s.transposeTrack(dr, 5);
+        CHECK(s.snapshot()[size_t(dr)].regions[0].notes.size() == before.size() && (before.empty() || s.snapshot()[size_t(dr)].regions[0].notes[0].pitch == before[0].pitch));
+    }
+    // ---- Pro Tools / Logic: locator based region operations, fit to locators, auto crossfade ----
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const std::string wavFile = makeWav("v013.wav", 440.f, 4 * kSampleRate);   // 4 s = 8 beats at 120 BPM
+        s.importAudio(wavFile, -1, 0);
+        int t = -1;
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) t = i;
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const Region orig = s.snapshot()[size_t(t)].regions[0];
+        s.setLoop(true, 2.0, 4.0);                                      // locators at beats 2 and 4
+        CHECK(s.separateRegionAtLocators(t, 0) == 3);
+        auto regs = s.snapshot()[size_t(t)].regions;
+        CHECK(regs.size() == 3 && std::fabs(regs[0].start - orig.start) < 1e-6 && std::fabs(regs[1].start - 2.0) < 1e-6 && std::fabs(regs[2].start - 4.0) < 1e-6);
+        CHECK(std::llabs(regs[1].frames - kSampleRate) <= 1);          // 2 beats = 1 s
+        CHECK(std::llabs(regs[0].frames + regs[1].frames + regs[2].frames - orig.frames) <= 2);   // nothing lost
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions.size() == 1);
+        s.setLoop(true, 20.0, 24.0);
+        CHECK(s.separateRegionAtLocators(t, 0) == 0);                   // the locators miss the region
+        CHECK(!s.trimRegionToLocators(t, 0));
+        s.setLoop(true, 2.0, 4.0);
+        CHECK(s.trimRegionToLocators(t, 0));
+        regs = s.snapshot()[size_t(t)].regions;
+        CHECK(regs.size() == 1 && std::fabs(regs[0].start - 2.0) < 1e-6 && std::llabs(regs[0].frames - kSampleRate) <= 1);
+        CHECK(!s.trimRegionToLocators(t, 0));                           // already inside
+        // Fit Region to Locators: 1 s of audio stretched over 4 beats = 2 s
+        s.setLoop(true, 8.0, 12.0);
+        CHECK(s.fitRegionToLocators(t, 0));
+        const Region fit = s.snapshot()[size_t(t)].regions[0];
+        CHECK(std::fabs(fit.start - 8.0) < 1e-6 && fit.follow && std::llabs(fit.frames - 2 * kSampleRate) <= 2);
+        CHECK(std::fabs(s.regionBeats(fit) - 4.0) < 0.01);
+        s.setLoop(true, 4.0, 4.1);
+        CHECK(!s.fitRegionToLocators(t, 0));                            // locators too close
+        // Auto Crossfade: two overlapping audio regions get matching fades
+        s.undo(); s.undo();                                              // fit and trim are undone: the imported region is back
+        regs = s.snapshot()[size_t(t)].regions;
+        CHECK(regs.size() == 1 && std::fabs(regs[0].start - orig.start) < 1e-6);
+        s.splitRegion(t, 0, orig.start + 4.0);
+        s.moveRegion(t, 1, orig.start + 3.0);                           // the second half now starts 1 beat before the first one ends
+        const int n = s.autoCrossfade(t);
+        CHECK(n == 1);
+        regs = s.snapshot()[size_t(t)].regions;
+        CHECK(std::llabs(regs[0].fadeOut - kSampleRate / 2) <= 1 && std::llabs(regs[1].fadeIn - kSampleRate / 2) <= 1);
+        CHECK(s.autoCrossfade(t) == 1 && s.autoCrossfade(99) == 0);
+        s.moveRegion(t, 1, orig.start + 4.0);
+        CHECK(s.autoCrossfade(t) == 0);                                 // no overlap any more
+        // Transpose Track on audio changes the pitch of the region
+        CHECK(s.transposeTrack(t, 2));
+        CHECK(std::fabs(s.snapshot()[size_t(t)].regions[0].semitones - 2.0) < 1e-9);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features();
     std::printf("core fails=%d\n", fails);
     return fails;
 }
