@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include "../dsp/AudioAnalysis.h"
+#include "../dsp/Stretch.h"
 #include "Internal.h"
 #include "MidiOps.h"
 #include "Session.h"
@@ -265,6 +267,165 @@ int Session::dissolveRegionByPitch(int t, int r) {
     }
     changed(false);
     return int(made.size());
+}
+
+int Session::swipeComp(int t, int r, double beatA, double beatB) {
+    const auto tm = tempoMap();
+    std::vector<Region> out;
+    int muted = 0;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return -1;
+        const auto& regs = m_tracks[size_t(t)].regions;
+        const Region& chosen = regs[size_t(r)];
+        if (chosen.midi || !chosen.audio || chosen.frames <= 0) return -1;
+        const double cEnd = chosen.start + regionBeats(chosen);
+        double a = beatA, b = beatB;
+        if (b <= a) { a = chosen.start; b = cEnd; }
+        a = std::max(a, chosen.start);
+        b = std::min(b, cEnd);
+        if (b - a < 0.01) return -1;
+        for (size_t i = 0; i < regs.size(); ++i) {
+            const Region& rg = regs[i];
+            if (rg.midi || !rg.audio || rg.frames <= 0) { out.push_back(rg); continue; }
+            std::vector<Region> pieces{rg};
+            for (double cut : {a, b}) {
+                std::vector<Region> next;
+                for (const Region& p : pieces) {
+                    Region x, y;
+                    if (splitPieces(p, cut, *tm, x, y)) { next.push_back(x); next.push_back(y); }
+                    else next.push_back(p);
+                }
+                pieces = std::move(next);
+            }
+            for (Region& p : pieces) {
+                const double pEnd = p.start + regionBeats(p);
+                const bool inside = p.start >= a - 0.011 && pEnd <= b + 0.011;
+                if (inside) {
+                    if (i == size_t(r)) {
+                        p.mute = false;
+                        p.fadeIn = std::max<i64>(p.fadeIn, std::min<i64>(220, p.frames / 2));    // 5 ms: clean edges where the takes meet
+                        p.fadeOut = std::max<i64>(p.fadeOut, std::min<i64>(220, p.frames / 2));
+                    } else if (!p.mute) { p.mute = true; ++muted; }
+                }
+                out.push_back(std::move(p));
+            }
+        }
+    }
+    checkpoint();
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t >= int(m_tracks.size())) return -1;
+        m_tracks[size_t(t)].regions = std::move(out);
+    }
+    changed(false);
+    return muted;
+}
+
+int Session::flattenComp(int t) {
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size())) return 0;
+    }
+    checkpoint();
+    int removed = 0;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        auto& regs = m_tracks[size_t(t)].regions;
+        std::vector<Region> keep;
+        for (const Region& rg : regs) {
+            bool covered = false;
+            if (!rg.midi && rg.audio && rg.mute) {
+                const double s0 = rg.start, e0 = rg.start + regionBeats(rg);
+                for (const Region& o : regs)
+                    if (!o.midi && o.audio && !o.mute && o.start < e0 - 1e-6 && o.start + regionBeats(o) > s0 + 1e-6) { covered = true; break; }
+            }
+            if (covered) ++removed; else keep.push_back(rg);
+        }
+        regs = std::move(keep);
+    }
+    changed(false);
+    if (removed == 0) message(tr("There are no muted takes under playing regions on this track."));
+    return removed;
+}
+
+int Session::elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength) {
+    gridBeats = std::clamp(gridBeats, 1.0 / 64.0, 4.0);
+    strength = std::clamp(strength, 0.0, 1.0);
+    Region rg;
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t < 0 || t >= int(m_tracks.size()) || r < 0 || r >= int(m_tracks[size_t(t)].regions.size())) return 0;
+        rg = m_tracks[size_t(t)].regions[size_t(r)];
+    }
+    if (rg.midi) return 0;
+    if (!rg.audio) { message(tr("This audio is still loading.")); return 0; }
+    if (rg.flexed()) { message(tr("Elastic Quantize needs a region that is not time-stretched or transposed.")); return 0; }
+    const i64 n = rg.frames;
+    if (n < 4410 || rg.offset < 0 || rg.offset + n > rg.audio->frames()) return 0;
+    const float* in = rg.audio->pcm.data() + rg.offset * 2;
+    const auto marks = dsp::findTransients(in, size_t(n), sensitivity, 1323);   // 30 ms apart at least
+    if (marks.empty()) { message(tr("No transients found. Try a higher sensitivity.")); return 0; }
+    const auto tm = tempoMap();
+    const double base = tm->beatToFrame(rg.start);
+    constexpr double kMinSeg = 441;      // no stretch is allowed to squeeze a part below 10 ms
+    constexpr double kLo = 0.25, kHi = 4.0;
+    std::vector<double> src{0.0}, dst{0.0};   // anchors: where a hit is now, where it should be
+    int moved = 0;
+    for (size_t p : marks) {
+        const double now = double(p);
+        if (now < kMinSeg || now > double(n) - kMinSeg) continue;
+        const double beat = tm->frameToBeat(base + now);
+        const double grid = std::round(beat / gridBeats) * gridBeats;
+        double want = tm->beatToFrame(beat + (grid - beat) * strength) - base;
+        const double prevS = src.back(), prevD = dst.back();
+        // keep the stretch of the part before this hit, and of the part after it, within sane limits
+        double lo = prevD + (now - prevS) * kLo, hi = prevD + (now - prevS) * kHi;
+        lo = std::max(lo, prevD + kMinSeg);
+        const double rest = double(n) - now;
+        lo = std::max(lo, double(n) - rest * kHi);
+        hi = std::min(hi, double(n) - rest * kLo);
+        if (lo > hi) continue;
+        want = std::clamp(want, lo, hi);
+        if (std::fabs(want - now) > 1.0) ++moved;
+        src.push_back(now);
+        dst.push_back(want);
+    }
+    if (moved == 0) return 0;
+    src.push_back(double(n));
+    dst.push_back(double(n));
+    std::vector<float> pcm;
+    pcm.reserve(size_t(n) * 2 + 64);
+    for (size_t k = 0; k + 1 < src.size(); ++k) {
+        const size_t a = size_t(std::llround(src[k])), b = size_t(std::llround(src[k + 1]));
+        if (b <= a) continue;
+        const double want = std::max(1.0, std::round(dst[k + 1]) - std::round(dst[k]));
+        std::vector<float> seg;
+        if (std::fabs(want - double(b - a)) < 0.5) seg.assign(in + a * 2, in + b * 2);
+        else seg = dsp::flex(in + a * 2, b - a, want / double(b - a), 0.0);
+        const size_t wf = size_t(want);
+        seg.resize(wf * 2, 0.f);     // flex may be a frame or two off
+        pcm.insert(pcm.end(), seg.begin(), seg.end());
+    }
+    pcm.resize(size_t(n) * 2, 0.f);
+    auto d = std::make_shared<AudioData>();
+    d->name = rg.audio->name;
+    d->pcm = std::move(pcm);
+    computePeaks(*d);
+    checkpoint();
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        if (t >= int(m_tracks.size()) || r >= int(m_tracks[size_t(t)].regions.size())) return 0;
+        Region& x = m_tracks[size_t(t)].regions[size_t(r)];
+        x.audio = x.source = d;
+        x.offset = x.srcOffset = 0;
+        x.frames = x.srcFrames = n;
+        x.follow = false;
+        x.semitones = 0;
+        x.flexBpm = 0;
+    }
+    changed(false);
+    return moved;
 }
 
 }  // namespace core

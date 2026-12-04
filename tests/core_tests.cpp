@@ -2153,10 +2153,92 @@ static void testV013Features() {
     }
 }
 
+static void testV013Big() {
+    // ---- Pro Tools: Elastic Quantize ----
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);                                                   // 1 beat = 0.5 s
+        const int frames = 4 * kSampleRate;
+        std::vector<float> pcm(size_t(frames) * 2, 0.f);
+        const double hits[] = {0.52, 1.03, 1.48, 2.02, 2.49, 3.0};      // seconds; the grid (1 beat) is 0.5 s
+        for (double h : hits)
+            for (int i = 0; i < 4000; ++i) {
+                const size_t k = size_t(h * kSampleRate) + size_t(i);
+                const float e = std::exp(-float(i) / 500.f) * 0.8f * std::sin(2 * 3.14159265f * 800.f * float(i) / kSampleRate);
+                pcm[2 * k] = pcm[2 * k + 1] = e;
+            }
+        const std::string f = tmpDir() + "/eq.wav";
+        std::string err;
+        CHECK(writeWavFile(f, pcm, &err));
+        s.importAudio(f, -1, 0);
+        int t = -1;
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) t = i;
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const Region before = s.snapshot()[size_t(t)].regions[0];
+        const std::size_t d = s.undoDepth();
+        const int moved = s.elasticQuantize(t, 0, 1.0, 0.5, 1.0);
+        CHECK(moved >= 5);
+        CHECK(s.undoDepth() == d + 1);
+        const Region after = s.snapshot()[size_t(t)].regions[0];
+        CHECK(after.frames == before.frames && std::fabs(after.start - before.start) < 1e-9);   // same position and length
+        CHECK(!after.follow && after.audio != before.audio);
+        const auto marks = dsp::findTransients(after.audio->pcm.data(), size_t(after.frames), 0.5, 1323);
+        int onGrid = 0;
+        for (size_t m : marks) {
+            const double sec = double(m) / kSampleRate;
+            if (std::fabs(sec - std::round(sec / 0.5) * 0.5) < 0.008) ++onGrid;
+        }
+        CHECK(onGrid >= 5);                                              // the hits now sit on the grid (within 8 ms)
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == before.audio);   // undo brings the original back
+        CHECK(s.elasticQuantize(t, 0, 1.0, 0.5, 0.0) == 0);                // strength 0: nothing moves
+        CHECK(s.elasticQuantize(99, 0, 1.0, 0.5, 1.0) == 0);
+        const int half = s.elasticQuantize(t, 0, 1.0, 0.5, 0.5);           // half way
+        CHECK(half >= 5);
+    }
+    // ---- Logic: Quick Swipe Comping ----
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const std::string f1 = makeWav("take1.wav", 440.f, 4 * kSampleRate);
+        const std::string f2 = makeWav("take2.wav", 660.f, 4 * kSampleRate);
+        s.importAudio(f1, -1, 0);
+        int t = -1;
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) t = i;
+        CHECK(t >= 0);
+        if (t < 0) return;
+        s.importAudio(f2, t, 0);                                         // a second take on top of the first
+        CHECK(s.snapshot()[size_t(t)].regions.size() == 2);
+        const std::size_t d = s.undoDepth();
+        CHECK(s.swipeComp(t, 1, 2.0, 4.0) >= 1);                         // take 2 plays from beat 2 to 4
+        CHECK(s.undoDepth() == d + 1);
+        auto regs = s.snapshot()[size_t(t)].regions;
+        int playing = 0, mutedPieces = 0;
+        for (const Region& g : regs) {
+            const double e = g.start + s.regionBeats(g);
+            if (g.start >= 2.0 - 0.02 && e <= 4.0 + 0.02) { if (!g.mute) ++playing; else ++mutedPieces; }
+        }
+        CHECK(playing == 1 && mutedPieces == 1);                         // inside the swipe: one plays, the other one is muted
+        CHECK(regs.size() == 6);                                         // each take is cut in three pieces
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions.size() == 2);
+        CHECK(s.swipeComp(t, 1, 0, 0) >= 1);                             // whole region
+        regs = s.snapshot()[size_t(t)].regions;
+        CHECK(regs.size() == 2 && !regs[1].mute && regs[0].mute);
+        CHECK(s.flattenComp(t) == 1);
+        regs = s.snapshot()[size_t(t)].regions;
+        CHECK(regs.size() == 1 && !regs[0].mute);
+        CHECK(s.flattenComp(t) == 0 && s.swipeComp(99, 0, 0, 0) == -1);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

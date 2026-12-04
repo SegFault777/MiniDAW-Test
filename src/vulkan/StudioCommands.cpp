@@ -178,6 +178,23 @@ void Studio::registerCommands() {
         else message("Fitting needs an audio region and the locators set.");
     }), audio);
     addCmd("Region", "Repeat Region...", "", 0, 0, [this] { dlgRepeatRegion(); }, reg);                            // Pro Tools
+    addCmd("Region", "Comp: Swipe Take at Locators", "", 0, 0, sel([this](int t, int r) {                          // Logic Pro
+        const int n = m_s.swipeComp(t, r, m_s.loopA(), m_s.loopB());
+        if (n < 0) { message("The locators have to lie inside this audio region."); return; }
+        selectPlayingPieceAt(t, m_s.loopA());
+        message(fmt("This take plays between the locators now (%1 other pieces muted).", std::to_string(n)));
+    }), audio);
+    addCmd("Region", "Comp: Use Take for Whole Region", "", 0, 0, sel([this](int t, int r) {                       // Logic Pro
+        const double start = m_s.snapshot()[size_t(t)].regions[size_t(r)].start;
+        const int n = m_s.swipeComp(t, r, 0, 0);
+        if (n < 0) { message("Select an audio region first."); return; }
+        selectPlayingPieceAt(t, start);
+        message(fmt("This take plays now (%1 other pieces muted).", std::to_string(n)));
+    }), audio);
+    addCmd("Region", "Comp: Flatten Track", "", 0, 0, sel([this](int t, int) {                                      // Logic Pro
+        if (m_s.flattenComp(t) > 0) m_selRegion = -1;
+    }), audio);
+    addCmd("Region", "Elastic Quantize...", "", 0, 0, [this] { dlgElasticQuantize(); }, audio);                   // Pro Tools
     addCmd("Region", "Auto Crossfade", "", 0, 0, sel([this](int t, int) { m_s.autoCrossfade(t); }), audio);         // Pro Tools
     addCmd("Region", "Move Region to Playhead", "", 0, 0, sel([this](int t, int r) { m_s.moveRegion(t, r, m_s.positionBeats()); }), reg);   // Cubase
     addCmd("Region", "Tab to Next Transient", "Tab", KeyTab, 0, [this] { tabTransient(true); });                  // Pro Tools

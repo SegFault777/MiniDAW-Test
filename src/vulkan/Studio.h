@@ -265,7 +265,16 @@ private:
     void openDialog(const std::string& title, std::vector<DlgField> fields, std::function<void(const std::vector<DlgField>&)> onOk, const std::string& okLabel = "OK");
     void drawDialog();
     void finishDialog(bool ok);
-    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack();
+    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack(); void dlgElasticQuantize();
+    void selectPlayingPieceAt(int t, double beat) {   // after a swipe: select the region that plays from this beat
+        const auto sn = m_s.snapshot();
+        if (t < 0 || t >= int(sn.size())) return;
+        for (int i = 0; i < int(sn[size_t(t)].regions.size()); ++i) {
+            const auto& g = sn[size_t(t)].regions[size_t(i)];
+            if (!g.midi && !g.mute && std::fabs(g.start - beat) < 0.02) { m_selRegion = i; return; }
+        }
+        m_selRegion = -1;
+    }
     void dlgVelocityRamp(); void dlgScaleVelocity(); void dlgFixedLength(); void dlgStripSilence(); void dlgNormalize(); void dlgFlex(); void dlgFades();
     void dlgTempo(); void dlgTimeSignature(); void dlgBounce(); void dlgImportMidi(); void dlgPreferences(); void dlgAbout(); void dlgRenameTrack(int t); void dlgRenameRegion();
     void dlgRiff(); void dlgLogical(); void dlgGroove(); void dlgAdaptTempo(); void dlgBeatDetective(); void dlgAux(int bus); void dlgSnapshotName(int index); void rollRiff();

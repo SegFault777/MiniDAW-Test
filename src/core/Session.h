@@ -232,6 +232,16 @@ public:
     // into one region per pitch (returns how many regions were made, 0 when the region has fewer than two pitches).
     bool transposeTrack(int t, int semitones);
     int dissolveRegionByPitch(int t, int r);
+    // Logic Pro: Quick Swipe Comping. Takes are audio regions that lie on top of each other on one track. A swipe makes the part of region 'r'
+    // between 'beatA' and 'beatB' the one that plays (the other takes are cut there and muted; beatB <= beatA = the whole region). Returns how many
+    // pieces of other takes were muted, or -1 when it failed. flattenComp throws away the muted pieces that are covered by a playing region;
+    // what is left is the comp as ordinary regions. One undo step each.
+    int swipeComp(int t, int r, double beatA, double beatB);
+    int flattenComp(int t);
+    // Pro Tools: Elastic Quantize. Finds the transients of an audio region and time-stretches the stretches between them so that every hit
+    // lands on the grid (strength 1) or part of the way (strength < 1). The region keeps its start and length. Returns how many hits moved
+    // (0: nothing to do or failed). Undoable; the result is a new recording inside the region (no longer linked to the original file).
+    int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
 
 
     // ---- Markers (kept sorted by position) ----

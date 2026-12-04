@@ -18,6 +18,12 @@ All notable changes to this project are documented in this file.
 - `core::DenormalGuard` (`src/core/Denormals.h`): the engine flushes denormal numbers to zero while it renders (x86 and ARM64), the way audio programs usually do. A benchmark of effect tails (`bench tail`) showed no difference on the test machine, so this is a precaution, not a measured gain.
 - Documentation: `docs/dev/cross-platform.md`, `docs/dev/apple.md`, Linux and macOS in `docs/user/installation.md` and `troubleshooting.md`.
 
+### Added (the 25 functions: step 3 of 3, the two big ones; wip9)
+- **Quick Swipe Comping** (Logic Pro): `Session::swipeComp` and `flattenComp` in `src/core/Features13.cpp`. Overlapping audio regions on a track are the takes; a swipe cuts them at the locators, lets the chosen take play and mutes the others there (5 ms fades at the edges). Commands: Comp: Swipe Take at Locators, Comp: Use Take for Whole Region, Comp: Flatten Track.
+- **Elastic Quantize** (Pro Tools): `Session::elasticQuantize` finds the transients, then stretches each part between two hits (`dsp::flex`, ratio kept between 0.25 and 4, no part shorter than 10 ms) so that the hits land on the grid. Dialog: grid, sensitivity, strength. The region keeps position and length; the result is a new recording inside the region (the link to the file is gone, undo restores it).
+- `testV013Big` (`tests/core_tests.cpp`): six hits that are 10 to 30 ms off the grid are found within 8 ms of the grid after Elastic Quantize; one undo step; strength 0 changes nothing. Comping: take cut in three, one playing and one muted piece between the locators, flatten leaves one region.
+- All 25 functions of the list are done now. Still to do: the unified version strings (0.13), real-hardware checks.
+
 ### Added (the 25 functions: step 2 of 3, timeline and MIDI functions; wip8)
 - **Twelve functions** (`src/core/Features13.cpp`, `MidiOps.cpp`; commands in `StudioCommands.cpp`, dialogs in `StudioDialogs.cpp`): Insert Silence and Delete Time (Ableton Live), Fit Region to Locators (Logic Pro), Flam and Chop Notes (FL Studio), Separate Region at Locators, Repeat Region..., Auto Crossfade and Trim Region to Locators (Pro Tools), Transpose Track, Dissolve Region by Pitch and Move Region to Playhead (Cubase). Described in `docs/user/editing.md`.
 - `Session::splitPieces`: the cutting of a region is now a pure function (no lock, no undo step), so a function that cuts on several tracks is still one undo step. `splitRegion` uses it.

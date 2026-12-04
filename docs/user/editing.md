@@ -83,6 +83,9 @@ All of them are in the command palette (`Ctrl+K`) and the menus named below; eac
 | **Cubase** | **Transpose Track...** (Track menu) | Moves every region of the track: the notes of MIDI regions, the pitch of audio regions. Drummer regions are left alone. |
 | **Cubase** | **Dissolve Region by Pitch** (MIDI menu) | Splits a MIDI region into one region per pitch, each named after its note (they lie on top of each other on the same track). |
 | **Cubase** | **Move Region to Playhead** (Region menu) | Moves the selected region so that it starts at the playhead. |
+| **Logic Pro** | **Comp: Swipe Take at Locators** (Region menu) | Record several takes on top of each other (they lie as overlapping regions on one track). Select a take, set the locators, and this take plays between them: the other takes are cut there and muted (still on the track, so you can swipe again). |
+| **Logic Pro** | **Comp: Use Take for Whole Region** / **Comp: Flatten Track** (Region menu) | The first one makes the selected take play everywhere it lies. Flatten deletes the muted pieces that lie under a playing region, which leaves the comp as ordinary regions. |
+| **Pro Tools** | **Elastic Quantize...** (Region menu) | Finds the hits in an audio region and stretches the parts between them so that every hit lands on the grid (strength 1) or part of the way. The region keeps its position and length; undo brings the original back. Works on regions that are not time-stretched or transposed. |
 
 ## Piano roll
 Double-click a MIDI region, or open the **Piano Roll** tab (`P`, Native) / **Editor** tab (`E`, Vulkan).

@@ -385,6 +385,16 @@ void Studio::dlgBeatDetective() {
     }, "Separate");
 }
 
+void Studio::dlgElasticQuantize() {
+    if (!hasAudioRegion()) { message("Select an audio region first."); return; }
+    const int t = m_selTrack, r = m_selRegion;
+    openDialog("Elastic Quantize", {DlgField::note("Moves every hit onto the grid by stretching the parts between the hits. The region keeps its length."), DlgField::choice("Grid", kGridChoices, 1), DlgField::slider("Sensitivity", 0.5, 0, 1, 2), DlgField::slider("Strength", 1.0, 0, 1, 2)},
+               [this, t, r](const std::vector<DlgField>& v) {
+                   const int n = m_s.elasticQuantize(t, r, kGridValues[v[0].index], v[1].value, v[2].value);
+                   message(n > 0 ? fmt("%1 hits moved to the grid.", std::to_string(n)) : "Nothing had to move.");
+               }, "Quantize");
+}
+
 // ---- audio region dialogs
 
 void Studio::dlgStripSilence() {
