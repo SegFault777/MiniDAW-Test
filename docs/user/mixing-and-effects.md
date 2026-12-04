@@ -20,7 +20,25 @@ The **Devices** tab shows the instrument and the insert effects as **cards in si
 - With more than 8 parameters, page through them with `<` `>` under the card.
 - The **Add an effect** card at the end adds effects.
 
-Built-in effects: Channel EQ, Compressor, Echo, Reverb, Overdrive, Chorus, Filter. (Send A goes to the reverb, send B to the echo.)
+Built-in effects: Channel EQ, Compressor, Echo, Reverb, Overdrive, Chorus, Filter, and (new in v0.13) thirteen more. (Send A goes to the reverb, send B to the echo.)
+
+| Effect | What it does | Main controls |
+| --- | --- | --- |
+| Utility | The tool every channel needs: gain, balance, stereo width, mono, polarity (phase) invert per side, mute. A gain change glides over the block, so there is no click. | Gain, Pan, Width, Mono, Invert L / R, Mute |
+| Gate | Closes on quiet sound (noise between phrases). | Threshold, Attack, Hold, Release, Range (how far it closes) |
+| De-esser | Turns the sibilance band down when "s" sounds get too loud; the rest of the voice is untouched. | Frequency, Threshold, Reduction |
+| Phaser | Moving notches from a chain of all-pass filters. Two stages give one notch at the centre frequency. | Rate, Depth, Feedback, Stages, Center, Mix |
+| Flanger | A very short, swept delay mixed with the dry sound; negative feedback gives the hollow sound. | Rate, Depth, Delay, Feedback, Mix |
+| Tremolo | Volume modulation. Stereo makes the two sides move against each other. | Rate (or Sync), Depth, Shape, Stereo |
+| Auto Pan | Sweeps the sound between left and right (equal power). It starts in the middle. | Rate (or Sync), Depth, Shape |
+| Ring Shifter | Multiplies the sound with a sine: a 1000 Hz tone with a 100 Hz carrier becomes 900 Hz and 1100 Hz. | Frequency, Mix |
+| Ping-Pong Delay | Echoes that jump from left to right and get quieter. | Time (or Sync), Feedback, Mix |
+| Gater | A tempo-synced step gate with eight steps (five patterns): the chopped, rhythmic "trance gate". | Pattern, Step, Depth, Smooth |
+| Beat Repeat | Every interval, with a chance, the last slice of the sound is repeated for a while: the stutter. | Interval, Grid, Gate, Chance, Mix |
+| Maximizer | One knob for loudness: drives the sound into a soft clipper that never goes over the ceiling. | Amount, Ceiling |
+| Stereo Enhancer | Widens the sound, keeping the bass in the middle so that low notes stay solid. | Width, Bass Mono |
+
+The tempo-synced controls (the Sync choices, the Gater, Beat Repeat) follow the tempo of the project; Beat Repeat counts its intervals from the moment the effect starts (or is reset), not from the bar lines of the song.
 **View > Aux A: Reverb...** and **Aux B: Echo...** (Native) or the buttons in the Devices tab (Vulkan) edit the parameters of these two shared effects.
 
 ## Automation

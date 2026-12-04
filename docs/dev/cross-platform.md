@@ -58,4 +58,5 @@ What decides the delay: the buffer that the backend asks for (Preferences: 64 to
 - **Denormals**: `core::DenormalGuard` flushes them to zero while rendering (see `Denormals.h`). The `bench tail` benchmark (echo, reverb and chorus ringing out) showed no difference on the test machine.
 
 ## Speed and the benchmark
+`tests/bench.cpp` also has `project` (save, load, snapshot and undo times of a 200 000 note project) and `tail` (effects ringing out); `tests/bench_ui.cpp` times one frame of the Vulkan interface. Reference numbers on the one-core test machine: engine 14 to 20 times real time for the stress project, interface frame 0.86 ms, project save 293 ms / load 121 ms at 200 000 notes. Measure before and after: one rewrite of the reverb that looked faster was 35 % slower.
 `tests/bench.cpp` renders a busy project (8 audio tracks with three effects, 6 synths with 200 notes, drums) and prints the time per block and a checksum of the output; use the checksum to prove that an optimization did not change the sound. Build line in its first comment. `gprof` (`-pg`) shows where the time goes. The engine is compiled with `-fno-math-errno -fno-trapping-math` outside MSVC.

@@ -394,11 +394,15 @@ std::shared_ptr<Effect> createEffect(const std::string& id) {
     if (id == "chorus") return std::make_shared<Chorus>();
     if (id == "filter") return std::make_shared<Filter>();
     if (id == "limiter") return std::make_shared<Limiter>();
-    return nullptr;
+    return createExtraEffect(id);
 }
 
 const std::vector<std::string>& insertEffectIds() {
-    static const std::vector<std::string> ids = {"eq", "comp", "echo", "reverb", "drive", "chorus", "filter"};
+    static const std::vector<std::string> ids = [] {
+        std::vector<std::string> v = {"eq", "comp", "echo", "reverb", "drive", "chorus", "filter"};
+        v.insert(v.end(), extraEffectIds().begin(), extraEffectIds().end());
+        return v;
+    }();
     return ids;
 }
 

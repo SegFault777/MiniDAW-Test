@@ -1124,6 +1124,7 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
 
     const double beat0 = tm.frameToBeat(double(pos)), beat1 = tm.frameToBeat(double(pos + frames));
     auto bf = [&](double beat) { return i64(std::llround(tm.beatToFrame(beat))); };
+    const double blockBpm = tm.bpmAt(beat0);   // for the tempo-synced effects
     const bool jump = running && m_expected.load() != pos;
     const bool anySolo = std::any_of(m_tracks.begin(), m_tracks.end(), [](const Track& t) { return t.solo; });
     float* tb = m_trackBuf.data();
@@ -1213,7 +1214,7 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
         }
 
         for (auto& fx : t.inserts)
-            if (!fx->bypass) fx->process(tb, frames);
+            if (!fx->bypass) { fx->setTempo(blockBpm); fx->process(tb, frames); }
 
         // Fader (with volume automation), pan law and aux sends.
         const bool automated = !t.volAuto.empty();
@@ -1249,7 +1250,7 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
     }
 
     for (size_t bus = 0; bus < m_aux.size() && m_only < 0 && !m_noSends; ++bus) {   // sends are not part of a bounce in place, nor of dry stems
-        if (!m_aux[bus]->bypass) m_aux[bus]->process(m_auxBuf[bus].data(), frames);
+        if (!m_aux[bus]->bypass) { m_aux[bus]->setTempo(blockBpm); m_aux[bus]->process(m_auxBuf[bus].data(), frames); }
         for (size_t i = 0; i < n2; ++i) out[i] += m_auxBuf[bus][i];
     }
     if (running && m_metro && m_only < 0) addClicks(pos, frames, out);

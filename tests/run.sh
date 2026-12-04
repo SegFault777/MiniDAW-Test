@@ -8,11 +8,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 CXX="${CXX:-g++}"
 D=../src/dsp
-ENGINE="../src/core/*.cpp $D/TempoMap.cpp $D/Stretch.cpp $D/Synth.cpp $D/Effects.cpp $D/DrumKit.cpp $D/Drummer.cpp $D/MidiFile.cpp $D/AudioOps.cpp $D/TempoDetect.cpp $D/AudioAnalysis.cpp"
-$CXX -std=c++20 -O2 -Wall -Wextra dsp_timing_tests.cpp $D/TempoMap.cpp $D/Stretch.cpp $D/Synth.cpp $D/Effects.cpp -o /tmp/minidaw_timing_tests
+ENGINE="../src/core/*.cpp $D/TempoMap.cpp $D/Stretch.cpp $D/Synth.cpp $D/Effects.cpp $D/EffectsExtra.cpp $D/DrumKit.cpp $D/Drummer.cpp $D/MidiFile.cpp $D/AudioOps.cpp $D/TempoDetect.cpp $D/AudioAnalysis.cpp"
+$CXX -std=c++20 -O2 -Wall -Wextra dsp_timing_tests.cpp $D/TempoMap.cpp $D/Stretch.cpp $D/Synth.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_timing_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_music_tests.cpp $D/Drummer.cpp $D/MidiFile.cpp $D/DrumKit.cpp -o /tmp/minidaw_music_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_audioops_tests.cpp $D/AudioOps.cpp -o /tmp/minidaw_audioops_tests
-$CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_tests.cpp $D/Effects.cpp -o /tmp/minidaw_effects_tests
+$CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_tests
+$CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_extra_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_extra_tests
 $CXX -std=c++17 -O2 -fPIC -shared ../plugin-sdk/examples/tremolo.cpp -o /tmp/md_tremolo.so
 $CXX -std=c++17 -O2 -fPIC -shared ../plugin-sdk/examples/bitcrusher.cpp -o /tmp/md_bitcrusher.so
 mkdir -p /tmp/mdplugins && cp /tmp/md_tremolo.so /tmp/md_bitcrusher.so /tmp/mdplugins/
@@ -33,6 +34,7 @@ test -s ../src/vulkan/shaders/ui.vert && test -s ../src/vulkan/shaders/ui.frag
 /tmp/minidaw_music_tests
 /tmp/minidaw_audioops_tests
 /tmp/minidaw_effects_tests
+/tmp/minidaw_effects_extra_tests
 /tmp/minidaw_native_tests
 /tmp/minidaw_core_tests
 /tmp/minidaw_platform_tests

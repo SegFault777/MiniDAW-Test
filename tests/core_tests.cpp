@@ -2,6 +2,8 @@
 // export, bounce in place) and the MIDI operations.
 #include <cmath>
 #include <regex>
+#include <random>
+#include <cstring>
 #include <cstdio>
 #include <fstream>
 #include "../src/core/AppPaths.h"
@@ -1717,6 +1719,26 @@ static void testDenormalGuard() {
     CHECK(peak < 0.05f);                                              // the tail has died away to (almost) silence
 }
 
+static void testJsonNumbers() {
+    // numbers are written in the shortest form that reads back as exactly the same double (std::to_chars): nothing is lost, and the text is short
+    std::mt19937_64 rng(11);
+    int bad = 0;
+    auto roundTrip = [&](double v) {
+        Json parsed; std::string e;
+        const std::string text = Json(v).dump(0);
+        if (!Json::parse(text, parsed, &e)) { ++bad; return; }
+        const double back = parsed.toDouble(-12345.0);
+        if (std::memcmp(&back, &v, sizeof v) != 0) ++bad;
+    };
+    for (int i = 0; i < 100000; ++i) { std::uint64_t u = rng(); double v; std::memcpy(&v, &u, 8); if (std::isfinite(v)) roundTrip(v); }
+    for (int i = 0; i < 100000; ++i) roundTrip(double(rng() % 100000) / 64.0 * 0.0155);
+    for (double v : {0.0, 1.0, -1.0, 0.1, 1e-300, 1e15, 1e16, 123456789012345.0, 1.0 / 3}) roundTrip(v);
+    CHECK(bad == 0);
+    CHECK(Json(0.0155).dump(0) == "0.0155");     // not 0.015500000000000001
+    CHECK(Json(4.0).dump(0) == "4" && Json(-2.0).dump(0) == "-2");
+    CHECK(Json(std::nan("")).dump(0) == "null");
+}
+
 static void testMidiChannels() {
     Session a;
     for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);   // a new project starts with default tracks
@@ -2009,7 +2031,7 @@ static void testMoveRegions() {
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

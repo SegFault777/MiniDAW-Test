@@ -49,7 +49,47 @@ static int tailBench() {
     return 0;
 }
 
+/// 'project': a big MIDI project (20 tracks x 20 regions x 500 notes = 200 000 notes): save, load, snapshot and undo times and the file size.
+static int projectBench() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    for (int t = 0; t < 20; ++t) {
+        const int ti = s.addTrack(TrackType::Instrument, "Track " + std::to_string(t));
+        for (int r = 0; r < 20; ++r) {
+            const int ri = s.addMidiRegion(ti, double(r) * 8, 8);
+            std::vector<Note> notes;
+            for (int n = 0; n < 500; ++n) notes.push_back({36 + (n * 7 + t) % 48, double(n) * 0.0155, 0.25, 40 + (n % 80)});
+            s.setRegionNotes(ti, ri, notes);
+        }
+    }
+    auto ms = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
+    std::string err;
+    auto t0 = Clock::now();
+    const bool saved = s.saveProject("/tmp/bench_big.mdaw", &err);
+    const double tSave = ms(t0);
+    FILE* f = std::fopen("/tmp/bench_big.mdaw", "rb");
+    long size = 0; if (f) { std::fseek(f, 0, SEEK_END); size = std::ftell(f); std::fclose(f); }
+    Session l;
+    t0 = Clock::now();
+    const bool loaded = l.loadProject("/tmp/bench_big.mdaw", &err);
+    const double tLoad = ms(t0);
+    t0 = Clock::now();
+    auto snap = s.snapshot();
+    const double tSnap = ms(t0);
+    t0 = Clock::now();
+    s.setBpm(121);
+    s.setRegionNotes(0, 0, snap[0].regions[0].notes);   // one edit: an undo step copies everything
+    const double tEdit = ms(t0);
+    t0 = Clock::now();
+    s.undo();
+    const double tUndo = ms(t0);
+    std::printf("project of %d tracks, 200000 notes: file %.1f MB; save %.0f ms (%s), load %.0f ms (%s), snapshot() %.1f ms, one edit with its undo step %.1f ms, undo %.1f ms\n", s.trackCount(),
+                double(size) / 1e6, tSave, saved ? "ok" : "FAILED", tLoad, loaded ? "ok" : "FAILED", tSnap, tEdit, tUndo);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "project") return projectBench();
     if (argc > 1 && std::string(argv[1]) == "tail") return tailBench();
     // usage: bench [blockFrames] [contend]   - 'contend': another thread keeps taking snapshots, the way the user interface does while something is dragged
     const int blockArg = argc > 1 ? std::atoi(argv[1]) : 256;
