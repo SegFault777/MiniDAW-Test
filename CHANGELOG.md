@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.13] - in progress
+## [0.13] - 2026-12-04
 
 ### Added
 - **Linux build (CMake)**: `CMakeLists.txt` builds the engine, the Qt version (`minidaw-qt`, Qt 6.4+) and the tests on Linux and macOS (Windows keeps `build.sh`). The Qt version builds and runs on Ubuntu 24.04.

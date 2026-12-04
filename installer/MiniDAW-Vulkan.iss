@@ -1,11 +1,11 @@
 ; MiniDAW installer script for Inno Setup 6 (the Vulkan version, MiniDAWVulkan.exe).
-; Build:  ISCC.exe /DMyAppVersion=0.12 installer\MiniDAW-Vulkan.iss
+; Build:  ISCC.exe /DMyAppVersion=0.13 installer\MiniDAW-Vulkan.iss
 ; Expects the deployed application in dist-vulkan\MiniDAW (build.sh vulkan-deploy).
 ; It has its own AppId and folder, so it installs next to the Native version instead of replacing it.
 
 #define MyAppName "MiniDAW Vulkan"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.12"
+  #define MyAppVersion "0.13"
 #endif
 #define MyAppExe "MiniDAWVulkan.exe"
 

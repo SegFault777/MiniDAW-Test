@@ -47,7 +47,7 @@
 #include "Timeline.h"
 
 #ifndef MINIDAW_VERSION
-#define MINIDAW_VERSION "0.12"
+#define MINIDAW_VERSION "0.13"
 #endif
 
 // Defined further down; the menu code at the top of the file already needs it.

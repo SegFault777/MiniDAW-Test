@@ -1,11 +1,11 @@
 ; MiniDAW installer script for Inno Setup 6 (the native, Qt-free version).
-; Build:  ISCC.exe /DMyAppVersion=0.12 installer\MiniDAW.iss
+; Build:  ISCC.exe /DMyAppVersion=0.13 installer\MiniDAW.iss
 ; Expects the deployed application in dist-native\MiniDAW (build.sh native-deploy).
 ; The AppId is the one of the old Qt installer on purpose: installing this version over a Qt installation upgrades it.
 
 #define MyAppName "MiniDAW"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.12"
+  #define MyAppVersion "0.13"
 #endif
 #define MyAppExe "MiniDAW.exe"
 

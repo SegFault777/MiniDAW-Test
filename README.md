@@ -13,7 +13,7 @@ channel strips with insert effects and sends, **VST3 plug-ins**, **tempo and tim
 > "Ableton Live" of Ableton AG, "FL Studio" of Image-Line, "Pro Tools" of Avid Technology and "Cubase" and "VST" of
 > Steinberg Media Technologies GmbH.
 
-**Version 0.12** · License: GPL-3.0-or-later
+**Version 0.13** · License: GPL-3.0-or-later
 
 ## Editions
 
@@ -37,6 +37,16 @@ All three open the same `.mdaw` projects. Native and Vulkan run **portable** whe
 - **Duplicate Track** (`Ctrl+Shift+D`) copies a track with its regions, instrument and effects.
 - **Cycle** range (right-drag on the ruler), metronome (accents follow the time signature) and an
   optional one-bar **count-in**. **Volume automation** per track. Undo / redo for edits and tempo changes.
+
+### What is new in v0.13
+- **Linux and macOS**: a CMake build, sound through ALSA (also reaches PipeWire and PulseAudio), `.deb`, `.tar.gz` and AppImage
+  packages, the Vulkan interface on Linux (X11), and an Apple version (SwiftUI, Metal, Core Audio) that has never been built on a Mac.
+- **Twenty-five functions from five DAWs**: thirteen effects (Utility, Auto Pan, Beat Repeat, Phaser, Flanger, Tremolo, Ring Shifter,
+  Maximizer, Gater, Ping-Pong Delay, Gate, De-esser, Stereo Enhancer), Insert Silence and Delete Time, Fit Region to Locators,
+  Flam, Chop Notes, Separate / Trim Region at Locators, Repeat Region, Auto Crossfade, Transpose Track, Dissolve Region by Pitch,
+  Move Region to Playhead, **Quick Swipe Comping** and **Elastic Quantize** (`docs/user/editing.md`).
+- **Faster**: a 64-frame buffer, a faster synth, project files written and read faster, denormal numbers flushed in the engine.
+- **Fixes** for the Vulkan start-up on Linux (it now explains itself) and for several CI and macOS test problems.
 
 ### What is new in v0.12
 - **Vulkan interface** (`MiniDAWVulkan.exe`), written from scratch: one window with inspector, mixer, editors and a
@@ -237,7 +247,7 @@ export VST3_SDK_DIR=C:/dev/vst3sdk     # optional: git clone --recurse-submodule
 The tests need only `g++`: `bash tests/run.sh` (also on Linux). Without `VST3_SDK_DIR` (or if the SDK fails to
 build) MiniDAW is built without VST3 hosting. Set `MINIDAW_VERSION` to override the version string. The GitHub
 Actions workflow in `.github/workflows/build.yml` runs the tests, builds the installer and attaches it and the portable
-ZIP to a release when a tag such as `v0.12` is pushed. Details: [docs/dev/building.md](docs/dev/building.md).
+ZIP to a release when a tag such as `v0.13` is pushed. Details: [docs/dev/building.md](docs/dev/building.md).
 
 ## Architecture
 

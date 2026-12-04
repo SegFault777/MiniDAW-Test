@@ -45,7 +45,7 @@
 #include "VkRenderer.h"
 
 #ifndef MINIDAW_VERSION
-#define MINIDAW_VERSION "0.12"
+#define MINIDAW_VERSION "0.13"
 #endif
 
 namespace {
