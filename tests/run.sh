@@ -14,7 +14,6 @@ $CXX -std=c++20 -O2 -Wall -Wextra dsp_music_tests.cpp $D/Drummer.cpp $D/MidiFile
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_audioops_tests.cpp $D/AudioOps.cpp -o /tmp/minidaw_audioops_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_extra_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_extra_tests
-/tmp/minidaw_instruments_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_instruments_tests.cpp $D/Instruments.cpp -o /tmp/minidaw_instruments_tests
 $CXX -std=c++17 -O2 -fPIC -shared ../plugin-sdk/examples/tremolo.cpp -o /tmp/md_tremolo.so
 $CXX -std=c++17 -O2 -fPIC -shared ../plugin-sdk/examples/bitcrusher.cpp -o /tmp/md_bitcrusher.so
@@ -37,6 +36,7 @@ test -s ../src/vulkan/shaders/ui.vert && test -s ../src/vulkan/shaders/ui.frag
 /tmp/minidaw_audioops_tests
 /tmp/minidaw_effects_tests
 /tmp/minidaw_effects_extra_tests
+/tmp/minidaw_instruments_tests
 /tmp/minidaw_native_tests
 /tmp/minidaw_core_tests
 /tmp/minidaw_platform_tests

@@ -15,6 +15,7 @@ namespace dsp {
 namespace {
 
 constexpr double kSr = double(kSampleRate);
+constexpr double kPi = 3.14159265358979323846;   // M_PI is not defined by MSVC
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
 inline float noiseNext(std::uint32_t& s) {   // xorshift32, the same sound every time
@@ -147,7 +148,7 @@ protected:
             const double fk = f * ratio;
             if (fk > 17000.0) break;
             double a = std::pow(double(k), -m_s.ampTilt) * std::exp(-(k - 1) * (1.0 - bright) * 0.45);
-            if (!bell) a *= 0.35 + 0.65 * std::fabs(std::sin(M_PI * k * 0.118));   // the hammer hits the string a little off the end
+            if (!bell) a *= 0.35 + 0.65 * std::fabs(std::sin(kPi * k * 0.118));   // the hammer hits the string a little off the end
             const double tau = t1 / (1.0 + m_s.partialDecay * (k - 1));
             const double w = kTwoPi * fk / kSr, d = std::exp(-6.9078 / (tau * kSr));   // 60 dB in 'tau' seconds
             const int i = v.n++;
@@ -159,7 +160,7 @@ protected:
         const double norm = 0.45 * (0.2 + 0.8 * std::pow(v.vel, 1.2)) / std::sqrt(std::max(sum2, 1e-9));
         for (int i = 0; i < v.n; ++i) { v.zr[i] *= norm; }
         const double pan = clamp01((v.note - 21) / 87.0) - 0.5;   // low notes left, high notes right
-        v.panL = float(std::cos((pan * 0.6 + 0.5) * M_PI * 0.5) * 1.41421), v.panR = float(std::sin((pan * 0.6 + 0.5) * M_PI * 0.5) * 1.41421);
+        v.panL = float(std::cos((pan * 0.6 + 0.5) * kPi * 0.5) * 1.41421), v.panR = float(std::sin((pan * 0.6 + 0.5) * kPi * 0.5) * 1.41421);
         v.noiseEnv = float(m_s.hammer * v.vel);
         v.lpN = 0; v.lfo = 0; v.tail = 1.f;
     }
@@ -443,7 +444,7 @@ protected:
         v.vib = 0; v.coefCount = 0; v.dec = 1.0;
     }
     static inline void coefs(float fc, float q, float& g, float& k, float& a1, float& a2, float& a3) {
-        g = std::tan(float(M_PI) * std::min(fc, 18000.f) / float(kSr));
+        g = std::tan(float(kPi) * std::min(fc, 18000.f) / float(kSr));
         k = 1.f / q;
         a1 = 1.f / (1.f + g * (g + k));
         a2 = g * a1;

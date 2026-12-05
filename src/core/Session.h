@@ -363,6 +363,7 @@ private:
     void ensureScratch(size_t need);
     /// Cuts a region in two at a beat (pure: no lock, no undo). False when the beat is not inside the region.
     bool splitPieces(const Region& orig, double atBeat, const dsp::TempoMap& tm, Region& a, Region& b) const;
+    bool insertSilenceImpl(double beat, double beats);   // insertSilence without the undo step (for functions that do more)
     bool editNotes(int t, int r, const std::function<std::vector<Note>(const std::vector<Note>&, double regionBeats)>& edit);
 
     Hooks m_hooks;

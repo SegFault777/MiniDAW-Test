@@ -107,10 +107,9 @@ std::vector<dsp::TempoPoint> tempoAfterDelete(const dsp::TempoMap& tm, double be
 
 }  // namespace
 
-bool Session::insertSilence(double beat, double beats) {
+bool Session::insertSilenceImpl(double beat, double beats) {
     if (beat < 0 || beats < 0.01) return false;
     const auto tm = tempoMap();
-    checkpoint();
     bool any = false;
     {
         std::lock_guard<std::mutex> l(m_mutex);
@@ -142,6 +141,13 @@ bool Session::insertSilence(double beat, double beats) {
         for (size_t i = 0; same && i < pts.size(); ++i) same = std::fabs(pts[i].beat - cur[i].beat) < 1e-9 && pts[i].bpm == cur[i].bpm && pts[i].ramp == cur[i].ramp;
         if (!same) { setTempoPoints(pts, true); any = true; }
     }
+    return any;
+}
+
+bool Session::insertSilence(double beat, double beats) {
+    if (beat < 0 || beats < 0.01) return false;
+    checkpoint();
+    const bool any = insertSilenceImpl(beat, beats);
     changed(false);
     return any;
 }
