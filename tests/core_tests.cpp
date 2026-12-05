@@ -25,6 +25,7 @@
 #include "../src/dsp/TempoDetect.h"
 #include "../src/core/Json.h"
 #include "../src/core/Session.h"
+#include "../src/dsp/Instruments.h"
 #include "../src/core/Denormals.h"
 int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
@@ -2235,10 +2236,166 @@ static void testV013Big() {
     }
 }
 
+static void testV014InsertDeleteAutomationTempo() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(120);
+    const int a = s.addTrack(TrackType::Instrument, "A");
+    s.setAuto(a, AutoParam::Pan, {{0, -1.f}, {8, 1.f}});
+    s.setAuto(a, AutoParam::Volume, {{2, 0.5f}});                         // one point only
+    s.setTempoPoints({{0, 120, false}, {12, 90, false}});
+    const std::size_t d = s.undoDepth();
+    CHECK(s.insertSilence(4, 4));
+    CHECK(s.undoDepth() == d + 1);                                               // still one undo step
+    auto sn = s.snapshot();
+    const auto& pan = sn[size_t(a)].panAuto;
+    CHECK(pan.size() == 4 && pan[0].beat == 0 && pan[1].beat == 4 && pan[1].value == 0.f && pan[2].beat == 8 && pan[2].value == 0.f && pan[3].beat == 12 && pan[3].value == 1.f);   // the value at beat 4 is held across the gap
+    CHECK(sn[size_t(a)].volAuto.size() == 1 && sn[size_t(a)].volAuto[0].beat == 2);       // before the cut: unchanged
+    auto tp = s.tempoMap()->tempoPoints();
+    CHECK(tp.size() == 2 && tp[0].beat == 0 && tp[1].beat == 16 && tp[1].bpm == 90);       // the tempo change moves with the music
+    CHECK(std::fabs(s.tempoMap()->bpmAt(10) - 120) < 1e-9 && std::fabs(s.tempoMap()->bpmAt(17) - 90) < 1e-9);
+    s.undo();
+    CHECK(s.tempoMap()->tempoPoints()[1].beat == 12 && s.snapshot()[size_t(a)].panAuto.size() == 2);   // undo restores both
+    // Delete Time: a tempo point inside the span: the tempo in force at its end starts at its beginning
+    s.setTempoPoints({{0, 120, false}, {6, 90, false}, {12, 60, false}});
+    CHECK(s.deleteTime(4, 4));                                                   // beats 4..8
+    tp = s.tempoMap()->tempoPoints();
+    CHECK(tp.size() == 3 && tp[1].beat == 4 && tp[1].bpm == 90 && tp[2].beat == 8 && tp[2].bpm == 60);
+    sn = s.snapshot();
+    const auto& pan2 = sn[size_t(a)].panAuto;                                    // (0,-1) (8,1): the point at 8 moves to 4, the value at 8 (1.0) is the new value at 4
+    CHECK(pan2.size() == 2 && pan2[0].beat == 0 && pan2[1].beat == 4 && pan2[1].value == 1.f);
+    s.undo();
+    CHECK(s.tempoMap()->tempoPoints().size() == 3 && s.tempoMap()->tempoPoints()[1].beat == 6 && s.snapshot()[size_t(a)].panAuto.size() == 2);
+    // a tempo ramp across the insertion point is held across the gap
+    s.setTempoPoints({{0, 120, true}, {8, 60, false}});
+    CHECK(s.insertSilence(4, 2));
+    tp = s.tempoMap()->tempoPoints();
+    CHECK(tp.size() == 4 && tp[1].beat == 4 && !tp[1].ramp && tp[2].beat == 6 && tp[2].ramp && tp[3].beat == 10 && tp[3].bpm == 60);
+    CHECK(std::fabs(s.tempoMap()->bpmAt(5) - s.tempoMap()->bpmAt(4)) < 1e-9);    // flat inside the gap
+    // nothing to move: false, and no new undo step is needed for an empty project
+    Session e;
+    for (int i = e.trackCount() - 1; i >= 0; --i) e.removeTrack(i);
+    CHECK(!e.insertSilence(4, 2) && !e.deleteTime(4, 2));
+}
+
+static void testV014MixingLoops() {
+    // The mixing loops of renderBlock: a pan / volume / send lane that holds one value everywhere must sound like the plain fader setting,
+    // with and without fades (the sine of a fade is only worked out inside the fades), and a moving pan must keep its power law.
+    const std::string wavFile = makeWav("v014mix.wav", 330.f, 3 * kSampleRate, 0.4f);
+    auto render = [&](bool automated, float pan, float vol, bool fades, int blockFrames) {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        s.importAudio(wavFile, -1, 0);
+        int t = -1;
+        for (int i = 0; i < s.trackCount(); ++i) if (s.snapshot()[size_t(i)].type == TrackType::Audio) t = i;
+        if (fades) s.setRegionAudio(t, 0, 0.f, 2205, 4410, false);
+        s.setSendA(t, 0.f);
+        s.setSendB(t, 0.f);
+        if (automated) { s.setAuto(t, AutoParam::Pan, {{0, pan}, {20, pan}}); s.setAuto(t, AutoParam::Volume, {{0, vol}, {20, vol}}); }
+        else { s.setPan(t, pan); s.setVolume(t, vol); }
+        s.seekBeats(0);
+        s.play();
+        std::vector<std::int16_t> all, buf(size_t(blockFrames) * 2);
+        for (int b = 0; b < kSampleRate * 2 / blockFrames; ++b) { s.fillInt16(buf.data(), blockFrames); all.insert(all.end(), buf.begin(), buf.end()); }
+        return all;
+    };
+    for (bool fades : {false, true})
+        for (int block : {64, 256, 1000}) {
+            const auto fixed = render(false, -0.6f, 0.7f, fades, block), moving = render(true, -0.6f, 0.7f, fades, block);
+            CHECK(fixed.size() == moving.size());
+            int worst = 0;
+            for (size_t i = 0; i < fixed.size() && i < moving.size(); ++i) worst = std::max(worst, std::abs(int(fixed[i]) - int(moving[i])));
+            CHECK(worst <= 1);                       // at most one step of 16 bits
+            CHECK(peak(std::vector<float>(fixed.begin(), fixed.end())) > 1000.f);
+        }
+    {   // the fade: the first frames are quiet, the middle is not, and the last frames of the region are quiet again
+        const auto o = render(false, 0.f, 1.f, true, 256);
+        CHECK(std::abs(o[0]) < 50 && std::abs(o[2]) < 400);
+        int mid = 0;
+        for (size_t i = 20000; i < 20400; i += 2) mid = std::max(mid, std::abs(int(o[i])));
+        CHECK(mid > 4000);
+    }
+    {   // a moving pan follows the lane: at a frame f the output equals the output of a track whose pan is fixed at the lane's value there
+        auto renderDc = [&](bool moving, float fixedPan) {
+            Session s;
+            for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+            s.setBpm(120);
+            std::vector<float> pcm(size_t(kSampleRate) * 2 * 3, 0.5f);
+            const std::string f = tmpDir() + "/dc.wav";
+            std::string err;
+            CHECK(writeWavFile(f, pcm, &err));
+            s.importAudio(f, -1, 0);
+            int t = 0;
+            for (int i = 0; i < s.trackCount(); ++i) if (s.snapshot()[size_t(i)].type == TrackType::Audio) t = i;
+            s.setSendA(t, 0.f); s.setSendB(t, 0.f); s.setVolume(t, 1.f);
+            if (moving) s.setAuto(t, AutoParam::Pan, {{0, -1.f}, {4, 1.f}});
+            else s.setPan(t, fixedPan);
+            s.seekBeats(0); s.play();
+            std::vector<std::int16_t> all, buf(512);
+            for (int b = 0; b < 200; ++b) { s.fillInt16(buf.data(), 256); all.insert(all.end(), buf.begin(), buf.end()); }
+            return all;
+        };
+        const auto mov = renderDc(true, 0.f);
+        for (int f : {3000, 9000, 20000, 40000}) {
+            const float pan = -1.f + 2.f * float(f) / float(kSampleRate / 2) / 4.f;      // 120 BPM: 22050 frames per beat... 2 beats a second
+            const auto fix = renderDc(false, pan);
+            CHECK(std::abs(int(mov[size_t(2 * f)]) - int(fix[size_t(2 * f)])) < 150 && std::abs(int(mov[size_t(2 * f + 1)]) - int(fix[size_t(2 * f + 1)])) < 150);
+        }
+        CHECK(mov[2 * 100] > 4 * std::abs(mov[2 * 100 + 1]));                    // hard left at the start: nothing on the right
+        CHECK(std::abs(mov[2 * 49000]) < mov[2 * 49000 + 1]);                    // right of centre near the end
+    }
+}
+
+static void testV014BuiltinInstruments() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    const int t = s.addTrack(TrackType::Instrument, "Keys");
+    s.setInstrument(t, "inst:grand-piano");
+    CHECK(s.snapshot()[size_t(t)].instrumentId == "inst:grand-piano" && s.snapshot()[size_t(t)].instrument != nullptr);
+    CHECK(std::string(s.snapshot()[size_t(t)].instrument->kind()) == "inst:grand-piano");
+    s.snapshot()[size_t(t)].instrument->find("Tone")->set(0.8f);
+    const int r = s.addMidiRegion(t, 0, 4);
+    s.setRegionNotes(t, r, {{60, 0, 2, 100}, {64, 1, 2, 100}});
+    // it sounds when the project plays
+    s.setBpm(120); s.seekBeats(0); s.play();
+    std::vector<std::int16_t> buf(2048 * 2);
+    int peak = 0;
+    for (int b = 0; b < 20; ++b) { s.fillInt16(buf.data(), 2048); for (auto v : buf) peak = std::max(peak, std::abs(int(v))); }
+    s.pause();
+    CHECK(peak > 2000);
+    // save and load: the instrument and its parameters come back
+    const std::string f = tmpDir() + "/v014inst.mdaw";
+    std::string err;
+    CHECK(s.saveProject(f, &err));
+    Session l;
+    CHECK(l.loadProject(f, &err));
+    int lt = -1;
+    for (int i = 0; i < l.trackCount(); ++i) if (l.snapshot()[size_t(i)].instrumentId == "inst:grand-piano") lt = i;
+    CHECK(lt >= 0);
+    if (lt >= 0) {
+        const auto inst = l.snapshot()[size_t(lt)].instrument;
+        CHECK(inst && std::string(inst->kind()) == "inst:grand-piano" && std::fabs(inst->find("Tone")->get() - 0.8f) < 1e-4f);
+    }
+    // an unknown instrument id is refused and the track keeps what it had
+    s.setInstrument(t, "inst:does-not-exist");
+    CHECK(s.snapshot()[size_t(t)].instrumentId == "inst:grand-piano");
+    // a duplicated track has its own copy with the same sound settings
+    s.duplicateTrack(t);
+    int copies = 0;
+    for (const Track& tr : s.snapshot()) if (tr.instrumentId == "inst:grand-piano") { ++copies; CHECK(std::fabs(tr.instrument->find("Tone")->get() - 0.8f) < 1e-4f); }
+    CHECK(copies == 2);
+    // all twenty can be put on a track
+    for (const auto& info : dsp::builtinInstruments()) {
+        s.setInstrument(t, info.id);
+        CHECK(s.snapshot()[size_t(t)].instrumentId == info.id);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

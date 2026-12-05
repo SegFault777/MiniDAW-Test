@@ -9,6 +9,7 @@
 #include <regex>
 #include "../dsp/Drummer.h"
 #include "../dsp/Effects.h"
+#include "../dsp/Instruments.h"
 #include "Ui.h"
 
 namespace ui {
@@ -126,12 +127,16 @@ void NativeUi::drawInspector(Canvas& c, const Rect& r) {
     y += 20;
     if (t.instrument) {
         const int n = t.instrument->presetCount();
-        std::string label = t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : t.instrumentId;
+        std::string label = t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : dsp::instrumentTitle(t.instrumentId);
         if (t.instrumentId.rfind("vst3:", 0) == 0 && m_host.plugins)
             for (const PluginEntry& p : m_host.plugins()) if (p.id == t.instrumentId) label = p.name;
         const bool vstInst = t.instrumentId.rfind("vst3:", 0) == 0 && m_host.openPluginEditor;
         uiAction(c, {x, y, vstInst ? cw - 64 : cw, 22}, label + "  v", [this, ti, x, y] {
             std::vector<MenuItem> items = {{"Synth", "", true, false, [this, ti] { m_s.setInstrument(ti, "synth"); }}, {"Drum Kit", "", true, false, [this, ti] { m_s.setInstrument(ti, "drumkit"); }}};
+            {   // v0.14: the calculated instruments, in the order of dsp::builtinInstruments()
+                MenuItem sepItem; sepItem.separator = true; items.push_back(sepItem);
+                for (const dsp::InstrumentInfo& in : dsp::builtinInstruments()) items.push_back({in.name, "", true, false, [this, ti, id = in.id] { m_s.setInstrument(ti, id); }});
+            }
             bool any = false;
             if (m_host.plugins) for (const PluginEntry& p : m_host.plugins()) if (p.instrument) {
                 if (!any) { MenuItem sepItem; sepItem.separator = true; items.push_back(sepItem); any = true; }
@@ -264,7 +269,7 @@ void NativeUi::drawSmartControls(Canvas& c, const Rect& r) {
     const Rgba col = trackColor(t);
     struct Device { std::string title; std::shared_ptr<dsp::ParamSet> set; int slot; bool bypassed; std::string id; };
     std::vector<Device> devices;
-    if (t.instrument) devices.push_back({t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : t.instrumentId, t.instrument, -1, false, t.instrumentId});
+    if (t.instrument) devices.push_back({t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : dsp::instrumentTitle(t.instrumentId), t.instrument, -1, false, t.instrumentId});
     for (int k = 0; k < int(t.inserts.size()); ++k) if (t.inserts[size_t(k)]) devices.push_back({t.inserts[size_t(k)]->displayName(), t.inserts[size_t(k)], k, t.inserts[size_t(k)]->bypass.load(), t.inserts[size_t(k)]->id()});
     const int cardW = 268, gap = 12, cardY = r.y + 10, cardH = r.h - 20;
     const int total = int(devices.size() + 1) * (cardW + gap) + 8;

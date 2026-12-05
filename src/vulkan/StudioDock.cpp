@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <regex>
 #include "../dsp/Effects.h"
+#include "../dsp/Instruments.h"
 #include "Icons.h"
 #include "Studio.h"
 #include "Theme.h"
@@ -369,7 +370,7 @@ void Studio::drawDevices(const Rect& r) {
     };
     if (t.instrument) {
         const auto ps = std::static_pointer_cast<dsp::ParamSet>(t.instrument);
-        const std::string title = t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : t.instrumentId;
+        const std::string title = t.instrumentId == "drumkit" ? "Drum Kit" : t.instrumentId == "synth" ? "Synth" : dsp::instrumentTitle(t.instrumentId);
         card(title, ps, -1, false, false, nullptr, rgb(0x6f, 0xa6, 0x6a), nullptr, [&](Rect c) {
             const int count = t.instrument->presetCount();
             if (count > 1) {
@@ -595,6 +596,7 @@ std::vector<Studio::BrowserItem> Studio::browserItems() {
     for (const LoopEntry& l : m_loops) all.push_back({0, "", l.name, l.bpm > 0 ? std::to_string(int(l.bpm)) + " BPM" : "", l.path, l.bpm});
     all.push_back({1, "synth", "Synth", "built in", "", 0});
     all.push_back({1, "drumkit", "Drum Kit", "built in", "", 0});
+    for (const dsp::InstrumentInfo& in : dsp::builtinInstruments()) all.push_back({1, in.id, in.name, in.category, "", 0});   // v0.14
     const auto plugins = m_host.plugins ? m_host.plugins() : std::vector<PluginEntry>{};
     for (const PluginEntry& p : plugins) if (p.instrument) all.push_back({1, p.id, p.name, p.vendor, "", 0});
     for (const auto& e : m_effectNames) all.push_back({2, e.first, e.second, "built in", "", 0});

@@ -21,6 +21,92 @@ bool Session::chopRegion(int t, int r, int parts) {
     return editNotes(t, r, [&](const std::vector<Note>& n, double) { return chopNotes(n, parts); });
 }
 
+namespace {
+
+using detail::autoValue;
+
+/// Insert Silence on one automation lane: the points behind 'beat' move later; the value at 'beat' is held across the gap.
+void insertAutomationGap(std::vector<AutoPoint>& pts, double beat, double beats) {
+    if (pts.empty()) return;
+    const float v = autoValue(pts, beat, 0.f);
+    bool before = false, after = false;
+    std::vector<AutoPoint> out;
+    for (const AutoPoint& p : pts) {
+        if (p.beat < beat - 1e-9) { before = true; out.push_back(p); }
+        else { after = true; out.push_back({p.beat + beats, p.value}); }
+    }
+    auto has = [&](double b) { for (const AutoPoint& p : out) if (std::fabs(p.beat - b) < 1e-9) return true; return false; };
+    if (before && after) {
+        if (!has(beat)) out.push_back({beat, v});
+        if (!has(beat + beats)) out.push_back({beat + beats, v});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const AutoPoint& a, const AutoPoint& b) { return a.beat < b.beat; });
+    pts = std::move(out);
+}
+
+/// Delete Time on one automation lane: the points inside [beat, end) go, the later ones move earlier, and the value that was at 'end' starts at 'beat'.
+void deleteAutomationSpan(std::vector<AutoPoint>& pts, double beat, double end) {
+    if (pts.empty()) return;
+    const double beats = end - beat;
+    const float v = autoValue(pts, end, 0.f);
+    bool dropped = false;
+    std::vector<AutoPoint> out;
+    for (const AutoPoint& p : pts) {
+        if (p.beat < beat - 1e-9) out.push_back(p);
+        else if (p.beat >= end - 1e-9) out.push_back({p.beat - beats, p.value});
+        else dropped = true;
+    }
+    if (dropped) {
+        bool has = false;
+        for (const AutoPoint& p : out) if (std::fabs(p.beat - beat) < 1e-9) has = true;
+        if (!has) out.push_back({beat, v});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const AutoPoint& a, const AutoPoint& b) { return a.beat < b.beat; });
+    pts = std::move(out);
+}
+
+/// The tempo track after Insert Silence: later points move later; a tempo ramp that crosses the cut is held across the gap.
+std::vector<dsp::TempoPoint> tempoAfterInsert(const dsp::TempoMap& tm, double beat, double beats) {
+    std::vector<dsp::TempoPoint> out;
+    const dsp::TempoPoint* gov = nullptr;
+    bool laterPoint = false;
+    for (const dsp::TempoPoint& p : tm.tempoPoints()) {
+        if (p.beat <= 1e-9 || p.beat < beat - 1e-9) { out.push_back(p); gov = &p; }
+        else { out.push_back({p.beat + beats, p.bpm, p.ramp}); laterPoint = true; }
+    }
+    auto has = [&](double b) { for (const auto& p : out) if (std::fabs(p.beat - b) < 1e-9) return true; return false; };
+    if (gov && gov->ramp && laterPoint && beat > 1e-9) {
+        const double bpm = tm.bpmAt(beat);
+        if (!has(beat)) out.push_back({beat, bpm, false});
+        if (!has(beat + beats)) out.push_back({beat + beats, bpm, true});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const dsp::TempoPoint& a, const dsp::TempoPoint& b) { return a.beat < b.beat; });
+    return out;
+}
+
+/// The tempo track after Delete Time: points inside the span go, later ones move earlier, and the tempo in force at the end of the span starts at its beginning.
+std::vector<dsp::TempoPoint> tempoAfterDelete(const dsp::TempoMap& tm, double beat, double end) {
+    const double beats = end - beat;
+    std::vector<dsp::TempoPoint> out;
+    const dsp::TempoPoint* govAtEnd = nullptr;
+    bool govRemoved = false;
+    for (const dsp::TempoPoint& p : tm.tempoPoints()) {
+        if (p.beat <= end + 1e-9) govAtEnd = &p;
+        if (p.beat <= 1e-9 || p.beat < beat + 1e-9) out.push_back(p);                  // before the span (a point at its start stays)
+        else if (p.beat >= end - 1e-9) out.push_back({p.beat - beats, p.bpm, p.ramp});   // behind it
+    }
+    if (govAtEnd && govAtEnd->beat > beat + 1e-9 && govAtEnd->beat < end - 1e-9) govRemoved = true;
+    if (govRemoved) {
+        bool has = false;
+        for (auto& p : out) if (std::fabs(p.beat - beat) < 1e-9) { p.bpm = govAtEnd->bpm; p.ramp = govAtEnd->ramp; has = true; }
+        if (!has) out.push_back({beat, govAtEnd->bpm, govAtEnd->ramp});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const dsp::TempoPoint& a, const dsp::TempoPoint& b) { return a.beat < b.beat; });
+    return out;
+}
+
+}  // namespace
+
 bool Session::insertSilence(double beat, double beats) {
     if (beat < 0 || beats < 0.01) return false;
     const auto tm = tempoMap();
@@ -41,6 +127,20 @@ bool Session::insertSilence(double beat, double beats) {
         }
         for (Marker& m : m_markers)
             if (m.beat >= beat - 1e-9) { m.beat += beats; any = true; }
+        for (Track& tr : m_tracks)
+            for (AutoParam ap : {AutoParam::Volume, AutoParam::Pan, AutoParam::SendA, AutoParam::SendB}) {
+                const size_t before = tr.autoOf(ap).size();
+                const auto old = tr.autoOf(ap);
+                insertAutomationGap(tr.autoOf(ap), beat, beats);
+                if (tr.autoOf(ap).size() != before || (!old.empty() && old.back().beat != tr.autoOf(ap).back().beat)) any = true;
+            }
+    }
+    {   // the tempo track moves with the music
+        const auto pts = tempoAfterInsert(*tm, beat, beats);
+        const auto& cur = tm->tempoPoints();
+        bool same = pts.size() == cur.size();
+        for (size_t i = 0; same && i < pts.size(); ++i) same = std::fabs(pts[i].beat - cur[i].beat) < 1e-9 && pts[i].bpm == cur[i].bpm && pts[i].ramp == cur[i].ramp;
+        if (!same) { setTempoPoints(pts, true); any = true; }
     }
     changed(false);
     return any;
@@ -80,6 +180,22 @@ bool Session::deleteTime(double beat, double beats) {
             if (m.beat >= end) { m.beat -= beats; any = true; }
             else if (m.beat > beat) { m.beat = beat; any = true; }
         }
+        for (Track& tr : m_tracks)
+            for (AutoParam ap : {AutoParam::Volume, AutoParam::Pan, AutoParam::SendA, AutoParam::SendB}) {
+                const auto old = tr.autoOf(ap);
+                deleteAutomationSpan(tr.autoOf(ap), beat, end);
+                const auto& now = tr.autoOf(ap);
+                bool same = old.size() == now.size();
+                for (size_t i = 0; same && i < old.size(); ++i) same = old[i].beat == now[i].beat && old[i].value == now[i].value;
+                if (!same) any = true;
+            }
+    }
+    {
+        const auto pts = tempoAfterDelete(*tm, beat, end);
+        const auto& cur = tm->tempoPoints();
+        bool same = pts.size() == cur.size();
+        for (size_t i = 0; same && i < pts.size(); ++i) same = std::fabs(pts[i].beat - cur[i].beat) < 1e-9 && pts[i].bpm == cur[i].bpm && pts[i].ramp == cur[i].ramp;
+        if (!same) { setTempoPoints(pts, true); any = true; }
     }
     changed(false);
     return any;

@@ -150,6 +150,7 @@ public:
     Rect lanesRect() const { return m_rLanes; }
     Rect overviewRect() const { return m_rOverview; }
     int browserTab() const { return m_browserTab; }
+    void setBrowserTab(int tab) { m_browserTab = tab; m_browserScroll = 0; }
     int mixerFilter() const { return m_mixFilter; }
     bool mixerNarrow() const { return m_mixNarrow; }
     float peakHold(int trackId) const { auto it = m_peakHold.find(trackId); return it == m_peakHold.end() ? 0.f : it->second; }

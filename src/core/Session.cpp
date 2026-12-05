@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include "../dsp/Instruments.h"
 #include "../dsp/MidiFile.h"
 #include "../dsp/Stretch.h"
 #include "../dsp/Synth.h"
@@ -1150,12 +1151,24 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
                 const i64 a = std::max(pos, st), b = std::min<i64>(pos + frames, st + rg.frames);
                 if (a >= b) continue;
                 const float* s = rg.audio->pcm.data() + (rg.offset + a - st) * 2;
+                float* d = tb + (a - pos) * 2;
                 const float lin = rg.gainDb == 0.f ? 1.f : dsp::dbToLinear(rg.gainDb);
-                const bool fades = rg.fadeIn > 0 || rg.fadeOut > 0;
-                for (i64 f = a; f < b; ++f, s += 2) {
-                    const float g = fades ? lin * dsp::fadeGain(f - st, rg.frames, rg.fadeIn, rg.fadeOut) : lin;
-                    tb[(f - pos) * 2] += s[0] * g;
-                    tb[(f - pos) * 2 + 1] += s[1] * g;
+                i64 fi = rg.fadeIn, fo = rg.fadeOut;
+                if (fi <= 0 && fo <= 0) {
+                    for (i64 f = a; f < b; ++f, s += 2, d += 2) { d[0] += s[0] * lin; d[1] += s[1] * lin; }
+                } else {
+                    // The fade curve (a sine) is only worked out inside the two fades; the part in between is a plain gain.
+                    if (fi + fo > rg.frames) {   // the same shortening as dsp::fadeGain
+                        const double k = double(rg.frames) / double(fi + fo);
+                        fi = i64(double(fi) * k);
+                        fo = i64(double(fo) * k);
+                    }
+                    const i64 steadyFrom = st + std::max<i64>(fi, 0), steadyTo = st + rg.frames - std::max<i64>(fo, 0);   // frames [from, to) have gain 1
+                    for (i64 f = a; f < b; ++f, s += 2, d += 2) {
+                        const float g = (f >= steadyFrom && f < steadyTo) ? lin : lin * dsp::fadeGain(f - st, rg.frames, rg.fadeIn, rg.fadeOut);
+                        d[0] += s[0] * g;
+                        d[1] += s[1] * g;
+                    }
                 }
             }
         } else if (t.type == TrackType::Drums && running) {
@@ -1221,34 +1234,66 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
         for (auto& fx : t.inserts)
             if (!fx->bypass) { fx->setTempo(blockBpm); fx->process(tb, frames); }
 
-        // Fader (with volume automation), pan law and aux sends.
-        const bool automated = !t.volAuto.empty();
+        // Fader (with volume automation), pan law and aux sends. Three cases, so that the common one has no per-sample decisions:
+        // a fixed fader (nothing automated), automated volume / pan / sends. The pan law of an automated pan is not worked out with cos and
+        // sin for every sample but by turning (cos, sin) by a fixed small angle per sample, in double precision (the result is the same
+        // as the per-sample cos and sin to about 1e-12).
+        const bool volAuto = !t.volAuto.empty(), panAuto = !t.panAuto.empty(), sendAuto = !t.sendAAuto.empty() || !t.sendBAuto.empty();
         const float g0 = autoValue(t.volAuto, beat0, t.volume), g1 = autoValue(t.volAuto, beat1, t.volume);
-        const bool panAuto = !t.panAuto.empty(), sendAuto = !t.sendAAuto.empty() || !t.sendBAuto.empty();
         const float pn0 = autoValue(t.panAuto, beat0, t.pan), pn1 = autoValue(t.panAuto, beat1, t.pan);
         const float sa0 = autoValue(t.sendAAuto, beat0, t.sendA), sa1 = autoValue(t.sendAAuto, beat1, t.sendA);
         const float sb0 = autoValue(t.sendBAuto, beat0, t.sendB), sb1 = autoValue(t.sendBAuto, beat1, t.sendB);
         const float ang0 = (pn0 + 1.f) * 0.25f * float(kPi), ang1 = (pn1 + 1.f) * 0.25f * float(kPi);
-        float pl = std::cos(ang0) * 1.41421f, pr = std::sin(ang0) * 1.41421f;
-        (void)automated;
         float peakL = 0, peakR = 0;
-        for (int i = 0; i < frames; ++i) {
-            const float k = float(i) / float(frames);
-            const float g = g0 + (g1 - g0) * k;
-            if (panAuto) {   // pan law per sample while the pan is automated
-                const float ang = ang0 + (ang1 - ang0) * k;
-                pl = std::cos(ang) * 1.41421f;
-                pr = std::sin(ang) * 1.41421f;
+        float* aux0 = m_auxBuf[0].data();
+        float* aux1 = m_auxBuf[1].data();
+        if (!volAuto && !panAuto && !sendAuto) {
+            const float g = g0, pl = std::cos(ang0) * 1.41421f, pr = std::sin(ang0) * 1.41421f, sendA = t.sendA, sendB = t.sendB;
+            if (sendA <= 0.f && sendB <= 0.f) {
+                for (int i = 0; i < frames; ++i) {
+                    const float l = tb[2 * i] * g * pl, r = tb[2 * i + 1] * g * pr;
+                    out[2 * i] += l;
+                    out[2 * i + 1] += r;
+                    peakL = std::max(peakL, std::fabs(l));
+                    peakR = std::max(peakR, std::fabs(r));
+                }
+            } else {
+                for (int i = 0; i < frames; ++i) {
+                    const float a = tb[2 * i] * g, b = tb[2 * i + 1] * g;
+                    if (sendA > 0.f) { aux0[2 * i] += a * sendA; aux0[2 * i + 1] += b * sendA; }
+                    if (sendB > 0.f) { aux1[2 * i] += a * sendB; aux1[2 * i + 1] += b * sendB; }
+                    const float l = a * pl, r = b * pr;
+                    out[2 * i] += l;
+                    out[2 * i + 1] += r;
+                    peakL = std::max(peakL, std::fabs(l));
+                    peakR = std::max(peakR, std::fabs(r));
+                }
             }
-            const float sendA = sendAuto ? sa0 + (sa1 - sa0) * k : t.sendA, sendB = sendAuto ? sb0 + (sb1 - sb0) * k : t.sendB;
-            const float a = tb[2 * i] * g, b = tb[2 * i + 1] * g;
-            if (sendA > 0.f) { m_auxBuf[0][size_t(2 * i)] += a * sendA; m_auxBuf[0][size_t(2 * i + 1)] += b * sendA; }
-            if (sendB > 0.f) { m_auxBuf[1][size_t(2 * i)] += a * sendB; m_auxBuf[1][size_t(2 * i + 1)] += b * sendB; }
-            const float l = a * pl, r = b * pr;
-            out[2 * i] += l;
-            out[2 * i + 1] += r;
-            peakL = std::max(peakL, std::fabs(l));
-            peakR = std::max(peakR, std::fabs(r));
+        } else {
+            const float dg = (g1 - g0) / float(frames), dsa = (sa1 - sa0) / float(frames), dsb = (sb1 - sb0) / float(frames);
+            const double dAng = double(ang1 - ang0) / double(frames);
+            double c = std::cos(double(ang0)), sn = std::sin(double(ang0));
+            const double dc = std::cos(dAng), ds = std::sin(dAng);
+            float pl = std::cos(ang0) * 1.41421f, pr = std::sin(ang0) * 1.41421f;
+            for (int i = 0; i < frames; ++i) {
+                const float g = volAuto ? g0 + dg * float(i) : g0;
+                if (panAuto) {
+                    pl = float(c * 1.41421);
+                    pr = float(sn * 1.41421);
+                    const double nc = c * dc - sn * ds;
+                    sn = sn * dc + c * ds;
+                    c = nc;
+                }
+                const float sendA = sendAuto ? sa0 + dsa * float(i) : t.sendA, sendB = sendAuto ? sb0 + dsb * float(i) : t.sendB;
+                const float a = tb[2 * i] * g, b = tb[2 * i + 1] * g;
+                if (sendA > 0.f) { aux0[2 * i] += a * sendA; aux0[2 * i + 1] += b * sendA; }
+                if (sendB > 0.f) { aux1[2 * i] += a * sendB; aux1[2 * i + 1] += b * sendB; }
+                const float l = a * pl, r = b * pr;
+                out[2 * i] += l;
+                out[2 * i + 1] += r;
+                peakL = std::max(peakL, std::fabs(l));
+                peakR = std::max(peakR, std::fabs(r));
+            }
         }
         t.peakL = peakL;
         t.peakR = peakR;
@@ -1388,6 +1433,7 @@ std::shared_ptr<dsp::Effect> Session::makeEffect(const std::string& id) const {
 std::shared_ptr<dsp::Instrument> Session::makeInstrument(const std::string& id) const {
     if (id == "synth") { auto s = std::make_shared<dsp::Synth>(); s->setPreset(0); return s; }
     if (id == "drumkit") return std::make_shared<dsp::DrumKit>();
+    if (auto b = dsp::createBuiltinInstrument(id)) return b;   // v0.14: the twenty calculated instruments (dsp/Instruments.h)
     if (startsWith(id, "vst3:")) return m_hooks.makeInstrument ? m_hooks.makeInstrument(id) : nullptr;
     return nullptr;
 }

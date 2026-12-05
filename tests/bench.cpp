@@ -88,7 +88,43 @@ static int projectBench() {
     return 0;
 }
 
+/// 'mix': 32 audio tracks with fades, no effects, volume + pan + send automation on every track: the cost of the mixing loops themselves
+/// (region copy with fades, fader, pan law, sends). Prints the speed and a checksum of the output.
+static int mixBench(int block) {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(120);
+    const std::string w = wav("mix", 330.f, kSampleRate * 10);
+    for (int i = 0; i < 32; ++i) s.importAudio(w, -1, 0);
+    for (int i = 0; i < s.trackCount(); ++i) {
+        if (s.snapshot()[size_t(i)].type != TrackType::Audio) continue;
+        s.setRegionAudio(i, 0, 0.f, 4410, 8820, false);
+        s.setSendA(i, 0.2f); s.setSendB(i, 0.1f);
+        s.setAuto(i, AutoParam::Volume, {{0, 0.6f}, {5, 1.0f}, {10, 0.5f}});
+        s.setAuto(i, AutoParam::Pan, {{0, -1.f}, {10, 1.f}});
+        s.setAuto(i, AutoParam::SendA, {{0, 0.f}, {10, 0.4f}});
+    }
+    s.setLoop(true, 0, 16);
+    s.seekBeats(0);
+    s.play();
+    const int blocks = int(7.0 * kSampleRate / block);
+    std::vector<std::int16_t> out(size_t(block) * 2);
+    for (int i = 0; i < 50; ++i) s.fillInt16(out.data(), block);
+    s.seekBeats(0);
+    std::uint64_t hash = 1469598103934665603ull;
+    const auto t0 = Clock::now();
+    for (int i = 0; i < blocks; ++i) {
+        s.fillInt16(out.data(), block);
+        for (std::int16_t v : out) hash = (hash ^ std::uint16_t(v)) * 1099511628211ull;
+    }
+    const double total = std::chrono::duration<double>(Clock::now() - t0).count();
+    std::printf("mix: %.2f s for %.1f s of audio = %.1f x real time, %.3f ms per block of %d frames, output checksum %016llx\n", total, double(blocks) * block / kSampleRate,
+                double(blocks) * block / kSampleRate / total, total * 1000 / blocks, block, (unsigned long long)hash);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "mix") return mixBench(argc > 2 ? std::atoi(argv[2]) : 256);
     if (argc > 1 && std::string(argv[1]) == "project") return projectBench();
     if (argc > 1 && std::string(argv[1]) == "tail") return tailBench();
     // usage: bench [blockFrames] [contend]   - 'contend': another thread keeps taking snapshots, the way the user interface does while something is dragged

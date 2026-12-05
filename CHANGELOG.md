@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.14] - in progress
+
+### Changed (wip1: Insert Silence / Delete Time, the mixing loops)
+- **Insert Silence and Delete Time move the automation and the tempo track too** (`src/core/Features13.cpp`): the points of the four automation lanes (volume, pan, send A, send B) behind the span move with the music; Insert Silence holds the value at the cut across the gap, Delete Time starts the value that was at the end of the span at its beginning. The tempo points move the same way, a tempo ramp across the cut is held flat over the gap, and a tempo point inside a deleted span hands its tempo to the beginning of the span. Still one undo step; the time signature track is not moved yet.
+- **`renderBlock` mixing loops** (`src/core/Session.cpp`): the fade curve (a sine per sample) of an audio region is worked out only inside the two fades, the rest is a plain gain (bit-identical output); the fader loop has a fixed case without any per-sample decision (bit-identical output, the default benchmark checksum did not change) and an automated case in which the pan law is not `cos` and `sin` for every sample but a rotation of (cos, sin) by a fixed angle in double precision. Output of automated tracks differs from before by at most one step of 16 bits. `tests/bench.cpp mix`: 32 audio tracks with fades and automation, 40 -> 70 times real time.
+### Added (wip1: twenty built-in instruments)
+- **Twenty calculated instruments** (`src/dsp/Instruments.{h,cpp}`): Grand Piano, Rhodes Piano, Harpsichord, Hammond Organ, Pipe Organ, FM Synthesizer, Synth Pad, Supersaw Lead, 808 Bass, Electric Bass, Acoustic Steel Guitar, Acoustic Nylon Guitar, Electric Guitar, String Ensemble, Harp, Flute, Alto Saxophone, Trumpet, Vibraphone, Choir. Five sound generators share the voice handling (16 voices): modal partials, a Karplus-Strong string, FM, additive organ, and a subtractive voice with a filter and formants. No sample files. Ids are `inst:<name>` and are stored in projects; they appear in the Browser (Inst tab), the instrument menu and as the title of the instrument card. Each has Volume, Tone and Release. Described in `docs/user/instruments.md`. The remaining instruments of the planned list (about 270) will follow in v0.15 to v0.25.
+- `Session::makeInstrument` knows the ids (save, load, duplicate track and undo work without further changes). The Qt version plays them but does not list them.
+- Tests: `tests/dsp_instruments_tests.cpp` (every instrument: finite and between -22 and -0.4 dBFS, in tune within 25 cents at three notes, velocity, release, quick release, reset, 24 notes at once, identical output on a new instance, Volume 0) and `testV014BuiltinInstruments` (play, save / load, duplicate, unknown id).
+
+### Tests of wip1
+- `testV014InsertDeleteAutomationTempo`, `testV014MixingLoops` (a lane that holds one value sounds like the fader; fades; a moving pan equals the fixed pan at the same frame; 64, 256 and 1000 frame blocks).
+
 ## [0.13] - 2026-12-04
 
 ### Added

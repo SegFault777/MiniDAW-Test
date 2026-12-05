@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
         // search: click the field, type, the list shrinks; Escape clears it
         const ui::Rect sf = u.browserSearchRect();
         clickAt(sf.x + 40, sf.y + 12);
-        u.text("chor");
+        u.text("chorus");   // not "chor": it is also inside Harpsichord (v0.14)
         u.paint(c);
         CHECK(u.browserItemCount() >= 1 && u.browserItemCount() < all);
         const int effects = u.browserItemCount();

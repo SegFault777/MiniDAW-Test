@@ -73,7 +73,7 @@ The **gain** and the **fade in / out** of an audio region are set in the inspect
 All of them are in the command palette (`Ctrl+K`) and the menus named below; each one is a single undo step. "Locators" are the left and right ends of the cycle range.
 | From | Function | What it does |
 | --- | --- | --- |
-| **Ableton Live** | **Insert Silence at Locators** / **Delete Time at Locators** (Edit menu) | Opens or closes a gap of the locator length on **every** track. Regions that cross the edge are cut; markers behind it move with the music. |
+| **Ableton Live** | **Insert Silence at Locators** / **Delete Time at Locators** (Edit menu) | Opens or closes a gap of the locator length on **every** track. Regions that cross the edge are cut; markers, the points of the automation lanes and the tempo changes behind it move with the music (the time signature does not). |
 | **Logic Pro** | **Fit Region to Locators** (Region menu) | Stretches the selected audio region so that it starts at the left locator and ends at the right one. The region follows the tempo afterwards. |
 | **FL Studio** | **Flam...** (MIDI menu) | Adds a quieter grace note of the same pitch a few ticks (960 per beat) before every note. |
 | **FL Studio** | **Chop Notes...** (MIDI menu) | Cuts every note into 2 to 32 equal pieces that retrigger (stutter effect). |
