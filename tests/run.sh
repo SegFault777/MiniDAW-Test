@@ -15,6 +15,8 @@ $CXX -std=c++20 -O2 -Wall -Wextra dsp_audioops_tests.cpp $D/AudioOps.cpp -o /tmp
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_effects_extra_tests.cpp $D/Effects.cpp $D/EffectsExtra.cpp -o /tmp/minidaw_effects_extra_tests
 $CXX -std=c++20 -O2 -Wall -Wextra dsp_instruments_tests.cpp $D/Instruments.cpp -o /tmp/minidaw_instruments_tests
+$CXX -std=c++20 -O2 -Wall -Wextra -DMINIDAW_JSON_NO_TO_CHARS json_fallback_test.cpp ../src/core/Json.cpp -o /tmp/minidaw_json_fallback_test
+/tmp/minidaw_json_fallback_test
 # The audio side of the VST3 host (needs only the interface headers of the Steinberg VST3 SDK: VST3_SDK_DIR points to a checkout of vst3sdk with its submodules).
 if [ -n "${VST3_SDK_DIR:-}" ] && [ -d "$VST3_SDK_DIR/pluginterfaces" ]; then
     $CXX -std=c++20 -O2 -Wall -Wextra -I"$VST3_SDK_DIR" vst3_process_tests.cpp "$VST3_SDK_DIR/pluginterfaces/base/funknown.cpp" "$VST3_SDK_DIR/pluginterfaces/base/coreiids.cpp" \

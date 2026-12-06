@@ -4,6 +4,9 @@
 #include "Json.h"
 
 #include <charconv>
+#ifdef __APPLE__
+#include <AvailabilityMacros.h>   // __MAC_OS_X_VERSION_MIN_REQUIRED
+#endif
 #include <cmath>
 #include <system_error>
 #include <cstdio>
@@ -75,9 +78,17 @@ void number(double v, std::string& out) {
         return;
     }
     // the shortest text that reads back as exactly the same double (0.0155, not 0.015500000000000001): a third faster to write and read, and a smaller file
+#if defined(MINIDAW_JSON_NO_TO_CHARS) || (defined(__APPLE__) && defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED < 130300)
+    // std::to_chars for floating point numbers exists from macOS 13.3 on (the Apple version targets macOS 13): the same result by trying 1 to 17 digits
+    for (int digits = 1; digits <= 17; ++digits) {
+        std::snprintf(b, sizeof b, "%.*g", digits, v);
+        if (digits == 17 || std::strtod(b, nullptr) == v) { out += b; return; }
+    }
+#else
     const auto r = std::to_chars(b, b + sizeof b, v);
     if (r.ec == std::errc()) out.append(b, r.ptr);
     else { std::snprintf(b, sizeof b, "%.17g", v); out += b; }
+#endif
 }
 }  // namespace
 
