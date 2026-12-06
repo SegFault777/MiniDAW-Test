@@ -266,7 +266,7 @@ private:
     void openDialog(const std::string& title, std::vector<DlgField> fields, std::function<void(const std::vector<DlgField>&)> onOk, const std::string& okLabel = "OK");
     void drawDialog();
     void finishDialog(bool ok);
-    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack(); void dlgElasticQuantize();
+    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack(); void dlgElasticQuantize(); void dlgAudioHitsToMidi(); void dlgTransposeProject(); void dlgBatchFades(); void dlgRemoveShortRegions();
     void selectPlayingPieceAt(int t, double beat) {   // after a swipe: select the region that plays from this beat
         const auto sn = m_s.snapshot();
         if (t < 0 || t >= int(sn.size())) return;

@@ -2392,10 +2392,236 @@ static void testV014BuiltinInstruments() {
     }
 }
 
+static std::string writeStereo(const std::string& name, const std::vector<float>& pcm) {
+    const std::string f = tmpDir() + "/" + name;
+    std::string err;
+    CHECK(writeWavFile(f, pcm, &err));
+    return f;
+}
+static int firstAudioTrack(const Session& s) {
+    for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) return i;
+    return -1;
+}
+static void emptySession(Session& s) { for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i); s.setBpm(120); }
+
+static void testV014Functions() {
+    // ---- Logic Pro: Convert Audio Hits to MIDI ----
+    {
+        Session s; emptySession(s);
+        std::vector<float> pcm(size_t(kSampleRate) * 2 * 3, 0.f);
+        auto put = [&](double sec, int kind, float amp) {
+            for (int i = 0; i < 6000; ++i) {
+                const size_t k = size_t(sec * kSampleRate) + size_t(i);
+                float x = 0.f;
+                if (kind == 0) x = std::sin(2 * 3.14159265f * 60.f * float(i) / kSampleRate) * std::exp(-float(i) / 1500.f);                // kick
+                else if (kind == 1) x = std::sin(2 * 3.14159265f * 1200.f * float(i) / kSampleRate) * std::exp(-float(i) / 1200.f);        // snare-like tone
+                else x = ((i % 2) ? 1.f : -1.f) * std::exp(-float(i) / 500.f);                                                                // hi-hat: noisy
+                pcm[2 * k] = pcm[2 * k + 1] = x * amp;
+            }
+        };
+        put(0.5, 0, 0.9f); put(1.2, 1, 0.6f); put(2.0, 2, 0.4f);
+        s.importAudio(writeStereo("hits.wav", pcm), -1, 0);
+        const int t = firstAudioTrack(s);
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const int tracks0 = s.trackCount();
+        const std::size_t d = s.undoDepth();
+        CHECK(s.audioHitsToMidi(t, 0, 0.5) == 3);
+        CHECK(s.undoDepth() == d + 1 && s.trackCount() == tracks0 + 1);
+        const auto sn = s.snapshot();
+        const Track& dt = sn.back();
+        CHECK(dt.instrumentId == "drumkit" && dt.regions.size() == 1 && dt.regions[0].notes.size() == 3);
+        if (dt.regions[0].notes.size() == 3) {
+            CHECK(dt.regions[0].notes[0].pitch == 36 && dt.regions[0].notes[1].pitch == 38 && dt.regions[0].notes[2].pitch == 42);   // kick, snare, hat
+            CHECK(std::fabs(dt.regions[0].notes[0].start - 1.0) < 0.1 && std::fabs(dt.regions[0].notes[1].start - 2.4) < 0.1 && std::fabs(dt.regions[0].notes[2].start - 4.0) < 0.1);   // 0.5 s = 1 beat at 120 BPM
+            CHECK(dt.regions[0].notes[0].velocity > dt.regions[0].notes[2].velocity);
+        }
+        s.undo();
+        CHECK(s.trackCount() == tracks0);
+    }
+    // ---- Logic Pro: Detect Chords, Transpose Project, Set Locators from Region ----
+    {
+        Session s; emptySession(s);
+        const int a = s.addTrack(TrackType::Instrument, "A"), b = s.addTrack(TrackType::Instrument, "B");
+        const int r = s.addMidiRegion(a, 0, 12);
+        s.setRegionNotes(a, r, {{60, 0, 4, 100}, {64, 0, 4, 100}, {67, 0, 4, 100}, {65, 4, 4, 100}, {69, 4, 4, 100}, {72, 4, 4, 100},
+                                {55, 8, 4, 100}, {59, 8, 4, 100}, {62, 8, 4, 100}, {65, 8, 4, 100}});
+        CHECK(s.detectChords(a, r) == 3);
+        const auto mk = s.markers();
+        CHECK(mk.size() == 3 && mk[0].name == "C" && mk[0].beat == 0 && mk[1].name == "F" && mk[1].beat == 4 && mk[2].name == "G7" && mk[2].beat == 8);
+        s.undo();
+        CHECK(s.markers().empty());
+        const int rb = s.addMidiRegion(b, 0, 4);
+        s.setRegionNotes(b, rb, {{60, 0, 1, 100}});
+        const std::size_t d = s.undoDepth();
+        CHECK(s.transposeProject(2) && s.undoDepth() == d + 1);
+        CHECK(s.snapshot()[size_t(a)].regions[0].notes[0].pitch == 62 && s.snapshot()[size_t(b)].regions[0].notes[0].pitch == 62);
+        CHECK(!s.transposeProject(0));
+        // locators follow a region, rounded to bars on request
+        const int rc = s.addMidiRegion(b, 5, 6);
+        CHECK(s.setLocatorsFromRegion(b, rc, false) && s.loopA() == 5 && s.loopB() == 11);
+        CHECK(s.setLocatorsFromRegion(b, rc, true) && s.loopA() == 4 && s.loopB() == 12);
+        CHECK(!s.setLocatorsFromRegion(b, 99, true));
+    }
+    // ---- Logic Pro: Split Stereo Region; Pro Tools: Invert Polarity, Mono Mixdown ----
+    {
+        Session s; emptySession(s);
+        std::vector<float> pcm(size_t(kSampleRate) * 2, 0.f);
+        for (int i = 0; i < kSampleRate; ++i) { pcm[size_t(2 * i)] = 0.5f * std::sin(2 * 3.14159265f * 440.f * float(i) / kSampleRate); pcm[size_t(2 * i + 1)] = 0.2f; }
+        s.importAudio(writeStereo("lr.wav", pcm), -1, 0);
+        const int t = firstAudioTrack(s);
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const Region orig = s.snapshot()[size_t(t)].regions[0];
+        const int tracks0 = s.trackCount();
+        CHECK(s.splitStereoRegion(t, 0) == 2 && s.trackCount() == tracks0 + 2);
+        auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions[0].mute && sn[size_t(tracks0)].pan == -1.f && sn[size_t(tracks0 + 1)].pan == 1.f);
+        const Region& rl = sn[size_t(tracks0)].regions[0];
+        const Region& rr = sn[size_t(tracks0 + 1)].regions[0];
+        CHECK(rl.frames == orig.frames && std::fabs(rl.audio->pcm[2 * 1000] - 0.70710678f * orig.audio->pcm[2 * 1000]) < 1e-5f && std::fabs(rl.audio->pcm[2 * 1000 + 1] - rl.audio->pcm[2 * 1000]) < 1e-9f);
+        CHECK(std::fabs(rr.audio->pcm[2 * 1000] - 0.70710678f * orig.audio->pcm[2 * 1000 + 1]) < 1e-5f && std::fabs(orig.audio->pcm[2 * 1000 + 1] - 0.2f) < 1e-3f);   // (the file has 16 bits)
+        s.undo();
+        CHECK(s.trackCount() == tracks0 && !s.snapshot()[size_t(t)].regions[0].mute);
+        CHECK(s.monoMixdown(t, 0));
+        const Region mm = s.snapshot()[size_t(t)].regions[0];
+        CHECK(std::fabs(mm.audio->pcm[2 * 1000] - 0.5f * (orig.audio->pcm[2 * 1000] + orig.audio->pcm[2 * 1000 + 1])) < 1e-6f && mm.audio->pcm[2 * 1000] == mm.audio->pcm[2 * 1000 + 1]);
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == orig.audio);
+        CHECK(s.invertPolarity(t, 0));
+        CHECK(std::fabs(s.snapshot()[size_t(t)].regions[0].audio->pcm[2 * 777] + orig.audio->pcm[2 * 777]) < 1e-9f);
+        CHECK(!s.invertPolarity(t, 5) && !s.monoMixdown(99, 0));
+    }
+    // ---- Ableton Live: Duplicate Loop, Insert / Delete Bar, Consolidate, Region Speed ----
+    {
+        Session s; emptySession(s);
+        const int a = s.addTrack(TrackType::Instrument, "A");
+        const int r0 = s.addMidiRegion(a, 0, 4), r1 = s.addMidiRegion(a, 8, 4);
+        s.setRegionNotes(a, r0, {{60, 0, 1, 100}, {62, 2, 1, 100}});
+        (void)r1;
+        s.setLoop(true, 0, 4);
+        const std::size_t d = s.undoDepth();
+        CHECK(s.duplicateLoop() && s.undoDepth() == d + 1);
+        auto regs = s.snapshot()[size_t(a)].regions;
+        CHECK(regs.size() == 3 && s.loopB() == 8);
+        int copyAt4 = 0, laterAt12 = 0;
+        for (const Region& g : regs) { if (g.start == 4 && g.notes.size() == 2) ++copyAt4; if (g.start == 12) ++laterAt12; }
+        CHECK(copyAt4 == 1 && laterAt12 == 1);                           // the copy is right behind the loop, what was there moved later
+        s.undo();
+        CHECK(s.snapshot()[size_t(a)].regions.size() == 2);          // (the loop range is not part of the undo state)
+        s.setLoop(true, 0, 4);
+        s.setLoop(false, 0, 0.1);                                        // too short a loop: nothing to duplicate
+        CHECK(!s.duplicateLoop());
+        // bars
+        CHECK(s.insertBars(4, 1));
+        bool at12 = false;
+        { const auto snp = s.snapshot(); for (const Region& g : snp[size_t(a)].regions) if (g.start == 12) at12 = true; }
+        CHECK(at12);
+        CHECK(s.deleteBars(4, 1));
+        bool at8 = false;
+        { const auto snp = s.snapshot(); for (const Region& g : snp[size_t(a)].regions) if (g.start == 8) at8 = true; }
+        CHECK(at8);
+        // consolidate MIDI
+        Session c; emptySession(c);
+        const int m = c.addTrack(TrackType::Instrument, "M");
+        const int x0 = c.addMidiRegion(m, 0, 2), x1 = c.addMidiRegion(m, 3, 2);
+        c.setRegionNotes(m, x0, {{60, 0, 1, 100}});
+        c.setRegionNotes(m, x1, {{64, 0.5, 1, 90}});
+        c.setLoop(true, 0, 16);
+        CHECK(c.consolidateRegions(m) == 2);
+        const auto cr = c.snapshot()[size_t(m)].regions;
+        CHECK(cr.size() == 1 && cr[0].start == 0 && cr[0].lengthBeats == 5 && cr[0].notes.size() == 2 && cr[0].notes[1].pitch == 64 && cr[0].notes[1].start == 3.5);
+        c.setLoop(true, 0, 2.5);
+        CHECK(c.consolidateRegions(m) == 0);                             // only one region in the range
+        // consolidate audio: two copies of a 1 s tone 4 beats apart become one recording of 3 s
+        Session au; emptySession(au);
+        std::vector<float> tone(size_t(kSampleRate) * 2);
+        for (int i = 0; i < kSampleRate; ++i) tone[size_t(2 * i)] = tone[size_t(2 * i + 1)] = 0.5f * std::sin(2 * 3.14159265f * 440.f * float(i) / kSampleRate);
+        const std::string wf = writeStereo("tone1s.wav", tone);
+        au.importAudio(wf, -1, 0);
+        const int at = firstAudioTrack(au);
+        CHECK(at >= 0);
+        if (at < 0) return;
+        au.importAudio(wf, at, 4.0);
+        CHECK(au.snapshot()[size_t(at)].regions.size() == 2);
+        au.setLoop(true, 0, 16);
+        CHECK(au.consolidateRegions(at) == 2);
+        const Region ar = au.snapshot()[size_t(at)].regions[0];
+        CHECK(au.snapshot()[size_t(at)].regions.size() == 1 && std::llabs(ar.frames - 3 * kSampleRate) <= 2);
+        CHECK(std::fabs(ar.audio->pcm[2 * 11000]) > 0.1f && std::fabs(ar.audio->pcm[2 * (kSampleRate + kSampleRate / 2)]) < 1e-6f && std::fabs(ar.audio->pcm[2 * (2 * kSampleRate + 11000)]) > 0.1f);   // tone, gap, tone
+        // speed
+        au.undo();
+        CHECK(au.regionSpeed(at, 0, 2.0));
+        CHECK(std::llabs(au.snapshot()[size_t(at)].regions[0].frames - kSampleRate / 2) <= 300);   // half as long
+        CHECK(!au.regionSpeed(at, 9, 2.0));
+        Session ms; emptySession(ms);
+        const int mt = ms.addTrack(TrackType::Instrument, "S");
+        const int mr = ms.addMidiRegion(mt, 0, 4);
+        ms.setRegionNotes(mt, mr, {{60, 2, 1, 100}});
+        CHECK(ms.regionSpeed(mt, mr, 2.0));
+        const Region sr = ms.snapshot()[size_t(mt)].regions[0];
+        CHECK(sr.lengthBeats == 2 && sr.notes[0].start == 1 && sr.notes[0].length == 0.5);
+    }
+    // ---- Ableton Live: Convert Melody to MIDI ----
+    {
+        Session s; emptySession(s);
+        std::vector<float> pcm(size_t(kSampleRate) * 2 * 3 + 2 * 20000, 0.f);
+        const double freqs[3] = {440.0, 523.25, 329.63}, starts[3] = {0.2, 1.1, 2.0};
+        for (int k = 0; k < 3; ++k)
+            for (int i = 0; i < int(0.6 * kSampleRate); ++i) {
+                const double tsec = double(i) / kSampleRate;
+                const double env = std::min({1.0, tsec / 0.01, (0.6 - tsec) / 0.01});
+                const size_t idx = size_t(starts[k] * kSampleRate) + size_t(i);
+                pcm[2 * idx] = pcm[2 * idx + 1] = float(0.5 * env * std::sin(2 * 3.14159265358979 * freqs[k] * tsec));
+            }
+        s.importAudio(writeStereo("melody.wav", pcm), -1, 0);
+        const int t = firstAudioTrack(s);
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const int n = s.convertMelodyToMidi(t, 0);
+        CHECK(n == 3);
+        const auto notes = s.snapshot().back().regions[0].notes;
+        if (notes.size() == 3) {
+            CHECK(notes[0].pitch == 69 && notes[1].pitch == 72 && notes[2].pitch == 64);
+            CHECK(std::fabs(notes[0].start - 0.4) < 0.15 && std::fabs(notes[1].start - 2.2) < 0.15 && std::fabs(notes[2].start - 4.0) < 0.15);
+        } else CHECK(false);
+        // a drum loop is not a melody
+        Session d; emptySession(d);
+        std::vector<float> noise(size_t(kSampleRate) * 2, 0.f);
+        unsigned seed = 7;
+        for (int i = 0; i < kSampleRate; ++i) { seed = seed * 1664525u + 1013904223u; noise[size_t(2 * i)] = noise[size_t(2 * i + 1)] = (float(seed >> 8) / 8388608.f - 1.f) * 0.3f; }
+        d.importAudio(writeStereo("noise.wav", noise), -1, 0);
+        CHECK(d.convertMelodyToMidi(firstAudioTrack(d), 0) == 0);
+    }
+    // ---- Pro Tools: Close Gaps, Batch Fades, Remove Short Regions ----
+    {
+        Session s; emptySession(s);
+        const int a = s.addTrack(TrackType::Instrument, "A");
+        s.addMidiRegion(a, 0, 2); s.addMidiRegion(a, 3, 2); s.addMidiRegion(a, 8, 2);
+        const std::size_t d = s.undoDepth();
+        CHECK(s.closeGaps(a) == 2 && s.undoDepth() == d + 1);
+        const auto regs = s.snapshot()[size_t(a)].regions;
+        CHECK(regs[0].start == 0 && regs[1].start == 2 && regs[2].start == 4);
+        CHECK(s.closeGaps(a) == 0 && s.closeGaps(99) == 0);
+        s.addMidiRegion(a, 20, 0.25); s.addMidiRegion(a, 22, 0.5);
+        CHECK(s.removeShortRegions(a, 1.0) == 2 && s.snapshot()[size_t(a)].regions.size() == 3);
+        CHECK(s.removeShortRegions(a, 1.0) == 0);
+        Session au; emptySession(au);
+        std::vector<float> tone(size_t(kSampleRate) * 2, 0.3f);
+        const std::string wf = writeStereo("dc1s.wav", tone);
+        au.importAudio(wf, -1, 0);
+        const int t = firstAudioTrack(au);
+        au.importAudio(wf, t, 4.0);
+        CHECK(au.batchFades(t, 220, 441) == 2);
+        { const auto snp = au.snapshot(); for (const Region& g : snp[size_t(t)].regions) CHECK(g.fadeIn == 220 && g.fadeOut == 441); }
+        CHECK(au.batchFades(99, 10, 10) == 0);                           // no such track
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

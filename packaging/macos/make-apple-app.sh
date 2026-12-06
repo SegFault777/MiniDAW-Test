@@ -3,12 +3,15 @@
 # NOT RUN on the machine that wrote it (it has no Mac): the first run on a Mac may need small fixes.
 #   make-apple-app.sh <out-dir> <version>      (from the repository root; needs Xcode 15 or newer)
 set -euo pipefail
+# GitHub shows "::error::" lines as annotations of the run (readable without the full log): see what failed and where.
+trap 'echo "::error::make-apple-app.sh failed at line $LINENO"' ERR
 out="$1"; version="${2:-0.13}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 log="$(mktemp)"
 if ! swift build -c release --arch arm64 --arch x86_64 > "$log" 2>&1; then   # one program for both kinds of Mac
   echo "swift build failed. The errors:"; grep -E "error:|fatal error:" "$log" | sort -u | head -80
+  grep -E "error:|fatal error:" "$log" | sort -u | head -25 | cut -c1-400 | sed 's/^/::error::/'
   echo "---- the last lines of the log ----"; tail -60 "$log"; exit 1
 fi
 bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MiniDAW"

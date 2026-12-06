@@ -243,6 +243,37 @@ public:
     // (0: nothing to do or failed). Undoable; the result is a new recording inside the region (no longer linked to the original file).
     int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
 
+    // ---- v0.14: fifteen more functions (src/core/Features14.cpp), one undo step each ----
+    // Logic Pro. audioHitsToMidi: finds the hits of an audio region (kick / snare / hi-hat from their sound) and writes them as notes of a new
+    // Drum Kit track (returns the number of notes). detectChords: puts a marker with the chord name (C, Am7, ...) where the chord of a MIDI region
+    // changes (returns the number of markers). transposeProject: every MIDI region and the pitch of every audio region. splitStereoRegion: left and
+    // right channel of an audio region on two new tracks (hard left / hard right); the original is muted. setLocatorsFromRegion: the locators
+    // follow the region, optionally rounded out to whole bars.
+    int audioHitsToMidi(int t, int r, double sensitivity);
+    int detectChords(int t, int r);
+    bool transposeProject(int semitones);
+    int splitStereoRegion(int t, int r);
+    bool setLocatorsFromRegion(int t, int r, bool roundToBars);
+    // Ableton Live. duplicateLoop: copies what lies between the locators right behind it (everything after moves later) and doubles the loop.
+    // consolidateRegions: the regions of a track inside the locators (all of them without locators) become one region (MIDI: one with all notes;
+    // audio: one rendered recording). regionSpeed: 2 = twice as fast and half as long (audio keeps its pitch; MIDI notes are rescaled).
+    // insertBars / deleteBars: Insert Silence / Delete Time with the length of whole bars. convertMelodyToMidi: one voice or instrument to
+    // the notes of a new Software Instrument track (returns the number of notes).
+    bool duplicateLoop();
+    int consolidateRegions(int t);
+    bool regionSpeed(int t, int r, double factor);
+    bool insertBars(double beat, int bars);
+    bool deleteBars(double beat, int bars);
+    int convertMelodyToMidi(int t, int r);
+    // Pro Tools. closeGaps: regions move left until they touch (returns how many moved). invertPolarity / monoMixdown: new audio inside the region
+    // (undo restores the original). batchFades: the same fades on every audio region of the track. removeShortRegions: deletes the regions that are
+    // shorter than 'minBeats'.
+    int closeGaps(int t);
+    bool invertPolarity(int t, int r);
+    bool monoMixdown(int t, int r);
+    int batchFades(int t, i64 fadeInFrames, i64 fadeOutFrames);
+    int removeShortRegions(int t, double minBeats);
+
 
     // ---- Markers (kept sorted by position) ----
     std::vector<Marker> markers() const;
@@ -363,7 +394,8 @@ private:
     void ensureScratch(size_t need);
     /// Cuts a region in two at a beat (pure: no lock, no undo). False when the beat is not inside the region.
     bool splitPieces(const Region& orig, double atBeat, const dsp::TempoMap& tm, Region& a, Region& b) const;
-    bool insertSilenceImpl(double beat, double beats);   // insertSilence without the undo step (for functions that do more)
+    bool insertSilenceImpl(double beat, double beats);
+    bool processRegionAudio(int t, int r, const std::function<void(const float* in, float* out, i64 frames)>& f);   // new audio for a region   // insertSilence without the undo step (for functions that do more)
     bool editNotes(int t, int r, const std::function<std::vector<Note>(const std::vector<Note>&, double regionBeats)>& edit);
 
     Hooks m_hooks;

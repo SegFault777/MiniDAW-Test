@@ -195,6 +195,41 @@ void Studio::registerCommands() {
         if (m_s.flattenComp(t) > 0) m_selRegion = -1;
     }), audio);
     addCmd("Region", "Elastic Quantize...", "", 0, 0, [this] { dlgElasticQuantize(); }, audio);                   // Pro Tools
+    // ---- v0.14: Logic Pro
+    addCmd("Region", "Convert Audio Hits to MIDI...", "", 0, 0, [this] { dlgAudioHitsToMidi(); }, audio);
+    addCmd("MIDI", "Detect Chords", "", 0, 0, sel([this](int t, int r) {
+        const int n = m_s.detectChords(t, r);
+        if (n > 0) message(fmt("%1 chord markers added.", std::to_string(n)));
+    }), midi);
+    addCmd("Edit", "Transpose Project...", "", 0, 0, [this] { dlgTransposeProject(); });
+    addCmd("Region", "Split Stereo Region", "", 0, 0, sel([this](int t, int r) {
+        if (m_s.splitStereoRegion(t, r) > 0) message("Left and right are on two new tracks; the original is muted.");
+    }), audio);
+    addCmd("Region", "Set Locators from Region", "", 0, 0, sel([this](int t, int r) { m_s.setLocatorsFromRegion(t, r, false); }), reg);
+    addCmd("Region", "Set Rounded Locators from Region", "", 0, 0, sel([this](int t, int r) { m_s.setLocatorsFromRegion(t, r, true); }), reg);
+    // ---- v0.14: Ableton Live
+    addCmd("Edit", "Duplicate Loop", "", 0, 0, [this] { if (m_s.duplicateLoop()) message("The loop was copied behind itself and doubled."); });
+    addCmd("Region", "Consolidate Regions", "", 0, 0, sel([this](int t, int) {
+        const int n = m_s.consolidateRegions(t);
+        if (n > 0) { message(fmt("%1 regions are one region now.", std::to_string(n))); m_selRegion = -1; }
+    }), reg);
+    addCmd("Region", "Region Speed x2", "", 0, 0, sel([this](int t, int r) { if (!m_s.regionSpeed(t, r, 2.0)) message("This region cannot be sped up."); }), reg);
+    addCmd("Region", "Region Speed /2", "", 0, 0, sel([this](int t, int r) { if (!m_s.regionSpeed(t, r, 0.5)) message("This region cannot be slowed down."); }), reg);
+    addCmd("Edit", "Insert Bar at Playhead", "", 0, 0, [this] { m_s.insertBars(m_s.positionBeats(), 1); });
+    addCmd("Edit", "Delete Bar at Playhead", "", 0, 0, [this] { m_s.deleteBars(m_s.positionBeats(), 1); });
+    addCmd("Region", "Convert Melody to MIDI", "", 0, 0, sel([this](int t, int r) {
+        const int n = m_s.convertMelodyToMidi(t, r);
+        if (n > 0) message(fmt("%1 notes written to a new track.", std::to_string(n)));
+    }), audio);
+    // ---- v0.14: Pro Tools
+    addCmd("Region", "Close Gaps", "", 0, 0, sel([this](int t, int) {
+        const int n = m_s.closeGaps(t);
+        message(n > 0 ? fmt("%1 regions moved.", std::to_string(n)) : "There are no gaps on this track.");
+    }), reg);
+    addCmd("Region", "Invert Polarity", "", 0, 0, sel([this](int t, int r) { if (!m_s.invertPolarity(t, r)) message("Select an audio region that is not time-stretched."); }), audio);
+    addCmd("Region", "Mono Mixdown", "", 0, 0, sel([this](int t, int r) { if (!m_s.monoMixdown(t, r)) message("Select an audio region that is not time-stretched."); }), audio);
+    addCmd("Region", "Fade All Regions...", "", 0, 0, [this] { dlgBatchFades(); }, audio);
+    addCmd("Region", "Remove Short Regions...", "", 0, 0, [this] { dlgRemoveShortRegions(); }, reg);
     addCmd("Region", "Auto Crossfade", "", 0, 0, sel([this](int t, int) { m_s.autoCrossfade(t); }), audio);         // Pro Tools
     addCmd("Region", "Move Region to Playhead", "", 0, 0, sel([this](int t, int r) { m_s.moveRegion(t, r, m_s.positionBeats()); }), reg);   // Cubase
     addCmd("Region", "Tab to Next Transient", "Tab", KeyTab, 0, [this] { tabTransient(true); });                  // Pro Tools

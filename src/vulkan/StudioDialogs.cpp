@@ -385,6 +385,38 @@ void Studio::dlgBeatDetective() {
     }, "Separate");
 }
 
+void Studio::dlgAudioHitsToMidi() {
+    if (!hasAudioRegion()) { message("Select an audio region first."); return; }
+    const int t = m_selTrack, r = m_selRegion;
+    openDialog("Convert Audio Hits to MIDI", {DlgField::note("Finds the hits (kick, snare, hi-hat) and writes them as notes on a new Drum Kit track."), DlgField::slider("Sensitivity", 0.5, 0, 1, 2)},
+               [this, t, r](const std::vector<DlgField>& v) {
+                   const int n = m_s.audioHitsToMidi(t, r, v[0].value);
+                   if (n > 0) message(fmt("%1 hits written to a new track.", std::to_string(n)));
+               }, "Convert");
+}
+void Studio::dlgTransposeProject() {
+    openDialog("Transpose Project", {DlgField::note("Moves every MIDI region and the pitch of every audio region. Drummer regions stay."), DlgField::number("Interval", 2, -24, 24, 1, 0, " semitones")},
+               [this](const std::vector<DlgField>& v) { if (!m_s.transposeProject(int(v[0].value))) message("Nothing could be transposed."); });
+}
+void Studio::dlgBatchFades() {
+    if (m_selTrack < 0 || m_selTrack >= int(m_tracks.size())) return;
+    const int t = m_selTrack;
+    openDialog("Fade All Regions", {DlgField::note("The same fades on every audio region of the selected track."), DlgField::number("Fade in", 5, 0, 2000, 1, 0, " ms"), DlgField::number("Fade out", 10, 0, 2000, 1, 0, " ms")},
+               [this, t](const std::vector<DlgField>& v) {
+                   const int n = m_s.batchFades(t, core::i64(v[0].value * kSampleRate / 1000.0), core::i64(v[1].value * kSampleRate / 1000.0));
+                   message(n > 0 ? fmt("Fades set on %1 regions.", std::to_string(n)) : "This track has no audio regions.");
+               }, "Apply");
+}
+void Studio::dlgRemoveShortRegions() {
+    if (m_selTrack < 0 || m_selTrack >= int(m_tracks.size())) return;
+    const int t = m_selTrack;
+    openDialog("Remove Short Regions", {DlgField::note("Deletes the regions of the selected track that are shorter than this."), DlgField::number("Shorter than", 0.25, 0.01, 8, 0.01, 2, " beats")},
+               [this, t](const std::vector<DlgField>& v) {
+                   const int n = m_s.removeShortRegions(t, v[0].value);
+                   message(n > 0 ? fmt("%1 regions removed.", std::to_string(n)) : "No region is that short.");
+                   m_selRegion = -1;
+               }, "Remove");
+}
 void Studio::dlgElasticQuantize() {
     if (!hasAudioRegion()) { message("Select an audio region first."); return; }
     const int t = m_selTrack, r = m_selRegion;

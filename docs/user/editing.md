@@ -86,6 +86,20 @@ All of them are in the command palette (`Ctrl+K`) and the menus named below; eac
 | **Logic Pro** | **Comp: Swipe Take at Locators** (Region menu) | Record several takes on top of each other (they lie as overlapping regions on one track). Select a take, set the locators, and this take plays between them: the other takes are cut there and muted (still on the track, so you can swipe again). |
 | **Logic Pro** | **Comp: Use Take for Whole Region** / **Comp: Flatten Track** (Region menu) | The first one makes the selected take play everywhere it lies. Flatten deletes the muted pieces that lie under a playing region, which leaves the comp as ordinary regions. |
 | **Pro Tools** | **Elastic Quantize...** (Region menu) | Finds the hits in an audio region and stretches the parts between them so that every hit lands on the grid (strength 1) or part of the way. The region keeps its position and length; undo brings the original back. Works on regions that are not time-stretched or transposed. |
+| **Logic Pro** | **Convert Audio Hits to MIDI...** (Region menu) | Finds the hits of an audio region and tells kick (mostly low sound), hi-hat (noisy) and snare (the rest) apart; writes them as notes of a new Drum Kit track. The louder the hit, the higher the velocity. |
+| **Logic Pro** | **Detect Chords** (MIDI menu) | Puts a marker with the name of the chord (C, F, G7, Am7, ...) where the chord of a MIDI region changes. Triads, suspended, sixth and seventh chords. |
+| **Logic Pro** | **Transpose Project...** (Edit menu) | Every MIDI region and the pitch of every audio region by the same interval. Drummer regions stay. |
+| **Logic Pro** | **Split Stereo Region** (Region menu) | Left and right channel of an audio region on two new tracks, hard left and hard right; the original is muted. |
+| **Logic Pro** | **Set Locators from Region** / **Set Rounded Locators from Region** (Region menu) | The locators follow the region; the rounded one takes whole bars. |
+| **Ableton Live** | **Duplicate Loop** (Edit menu) | Copies what is between the locators right behind it on every track (what was behind moves later) and makes the loop twice as long. |
+| **Ableton Live** | **Consolidate Regions** (Region menu) | The regions of the selected track inside the locators become one region: MIDI with all the notes, audio as one new recording. |
+| **Ableton Live** | **Region Speed x2** / **Region Speed /2** (Region menu) | Audio: twice as fast and half as long (or the other way round) with the same pitch. MIDI: the notes are rescaled. |
+| **Ableton Live** | **Insert Bar at Playhead** / **Delete Bar at Playhead** (Edit menu) | Insert Silence / Delete Time with the length of one bar, at the playhead. |
+| **Ableton Live** | **Convert Melody to MIDI** (Region menu) | One voice or instrument (not chords, not drums) to the notes of a new Software Instrument track. |
+| **Pro Tools** | **Close Gaps** (Region menu) | The regions of the track move left until they touch. |
+| **Pro Tools** | **Invert Polarity**, **Mono Mixdown** (Region menu) | New audio inside the region: the signal turned upside down, or left and right added. Undo brings the original back. |
+| **Pro Tools** | **Fade All Regions...** (Region menu) | The same fade in and fade out (in ms) on every audio region of the track. |
+| **Pro Tools** | **Remove Short Regions...** (Region menu) | Deletes the regions of the track that are shorter than the length you give. |
 
 ## Piano roll
 Double-click a MIDI region, or open the **Piano Roll** tab (`P`, Native) / **Editor** tab (`E`, Vulkan).

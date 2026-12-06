@@ -13,6 +13,7 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QProcessEnvironment>
+#include <cstdlib>
 #include <set>
 #include <string>
 
@@ -26,6 +27,7 @@
 #include "pluginterfaces/vst/vstspeaker.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/module.h"
+#include "Vst3Process.h"
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -33,7 +35,15 @@ using namespace Steinberg::Vst;
 namespace vst3 {
 namespace {
 
-constexpr int kMaxBlock = 2048;
+constexpr int kMaxBlock = 8192;   // frames per piece that the plug-in is prepared for (longer blocks are cut into pieces); the first host had 2048
+
+/// MINIDAW_VST3_OVERSAMPLE=2 or 4 runs every VST3 plug-in at 2 or 4 times the sample rate of MiniDAW (88.2 / 176.4 kHz); a plug-in that
+/// refuses the higher rate is run at the normal one. The default is 1: no oversampling (and no delay).
+int oversampleFromEnvironment() {
+    const char* v = std::getenv("MINIDAW_VST3_OVERSAMPLE");
+    const int n = v ? std::atoi(v) : 1;
+    return n == 4 ? 4 : n == 2 ? 2 : 1;
+}
 
 IHostApplication* hostContext() {
     static HostApplication* host = new HostApplication;   // lives until the process exits
@@ -160,7 +170,7 @@ struct Plugin {
     NoParameterChanges noParams;
     std::string id, name;
     bool hasInput = false, active = false, separateController = false;
-    std::vector<float> inL, inR, outL, outR;
+    vst3::AudioCore core;   // buses, sample size, block size, oversampling: see Vst3Process.h
 
     ~Plugin() {
         if (processor && active) processor->setProcessing(false);
@@ -213,55 +223,21 @@ struct Plugin {
         }
         processor = IPtr<IAudioProcessor>(proc, false);
 
-        const int32 inBuses = component->getBusCount(kAudio, kInput), outBuses = component->getBusCount(kAudio, kOutput);
-        hasInput = inBuses > 0;
-        SpeakerArrangement stereo = SpeakerArr::kStereo;
-        if (hasInput) processor->setBusArrangements(&stereo, 1, &stereo, 1);
-        else processor->setBusArrangements(nullptr, 0, &stereo, 1);
-        for (int32 i = 0; i < inBuses; ++i) component->activateBus(kAudio, kInput, i, i == 0);
-        for (int32 i = 0; i < outBuses; ++i) component->activateBus(kAudio, kOutput, i, i == 0);
         if (component->getBusCount(kEvent, kInput) > 0) component->activateBus(kEvent, kInput, 0, true);
-
-        ProcessSetup setup{kRealtime, kSample32, kMaxBlock, 44100.0};
-        if (processor->setupProcessing(setup) != kResultOk) { error = "The plug-in does not support 44.1 kHz / 32-bit processing."; return false; }
+        // the bus layout the plug-in has (mono, stereo, 5.1, ...), 32 or 64 bit, the block size and the rate: see Vst3Process.h
+        const std::string why = core.setup(component, processor, double(kSampleRate), kMaxBlock, oversampleFromEnvironment());
+        if (!why.empty()) { error = why; return false; }
+        hasInput = core.layout().hasInput;
         component->setActive(true);
         processor->setProcessing(true);
         active = true;
-        inL.assign(kMaxBlock, 0.f); inR.assign(kMaxBlock, 0.f);
-        outL.assign(kMaxBlock, 0.f); outR.assign(kMaxBlock, 0.f);
         return true;
     }
 
     /// Processes interleaved stereo. Effects replace the buffer; instruments add their output to it.
     void run(float* io, int frames, bool effect) {
-        for (int off = 0; off < frames; off += kMaxBlock) {
-            const int n = std::min(kMaxBlock, frames - off);
-            if (effect)
-                for (int i = 0; i < n; ++i) { inL[size_t(i)] = io[2 * (off + i)]; inR[size_t(i)] = io[2 * (off + i) + 1]; }
-            float* inPtrs[2] = {inL.data(), inR.data()};
-            float* outPtrs[2] = {outL.data(), outR.data()};
-            AudioBusBuffers in{}, out{};
-            in.numChannels = 2;
-            in.channelBuffers32 = inPtrs;
-            out.numChannels = 2;
-            out.channelBuffers32 = outPtrs;
-            ProcessData d{};
-            d.processMode = kRealtime;
-            d.symbolicSampleSize = kSample32;
-            d.numSamples = n;
-            d.numInputs = hasInput ? 1 : 0;
-            d.inputs = hasInput ? &in : nullptr;
-            d.numOutputs = 1;
-            d.outputs = &out;
-            d.inputEvents = &events;
-            d.inputParameterChanges = &noParams;
-            processor->process(d);
-            events.clear();   // events apply to the first chunk only
-            for (int i = 0; i < n; ++i) {
-                if (effect) { io[2 * (off + i)] = outL[size_t(i)]; io[2 * (off + i) + 1] = outR[size_t(i)]; }
-                else { io[2 * (off + i)] += outL[size_t(i)]; io[2 * (off + i) + 1] += outR[size_t(i)]; }
-            }
-        }
+        core.run(processor, io, frames, effect, &events, &noParams);
+        events.clear();   // events apply to the first piece only
     }
 };
 

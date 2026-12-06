@@ -11,5 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Get the VST3 SDK (only its interface headers are used, by the tests of the VST3 host)
+        run: git clone --quiet --depth 1 --recurse-submodules --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git "$RUNNER_TEMP/vst3sdk"
       - name: Build and run the tests
+        env:
+          VST3_SDK_DIR: ${{ runner.temp }}/vst3sdk
         run: bash tests/run.sh
