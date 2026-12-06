@@ -29,7 +29,7 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.14-dev"; fi
           echo "v=$v" >> "$GITHUB_OUTPUT"
       - name: Configure and build
         run: |
@@ -73,7 +73,7 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.14-dev"; fi
           echo "v=$v" >> "$GITHUB_OUTPUT"
       - name: Configure and build
         run: |
@@ -105,7 +105,7 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.13-dev"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.14-dev"; fi
           echo "v=$v" >> "$GITHUB_OUTPUT"
       - name: Packages
         run: bash packaging/macos/make-apple-app.sh dist "${{ steps.ver.outputs.v }}"

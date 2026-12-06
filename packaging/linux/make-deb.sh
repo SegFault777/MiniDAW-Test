@@ -2,7 +2,7 @@
 # Debian / Ubuntu package: the program under /opt/minidaw-<variant>, a launcher in /usr/bin, a menu entry and the icon.
 #   make-deb.sh <qt|vulkan> <build-dir> <out-dir> <version>
 set -euo pipefail
-variant="$1"; build="$2"; outdir="$3"; version="${4:-0.13.0}"
+variant="$1"; build="$2"; outdir="$3"; version="${4:-0.14.0}"
 here="$(cd "$(dirname "$0")" && pwd)"
 arch="$(dpkg --print-architecture)"
 pkg="minidaw-$variant"

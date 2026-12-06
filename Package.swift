@@ -20,7 +20,7 @@ let package = Package(
             sources: ["core", "dsp", "platform", "apple/MiniDAWBridge.cpp"],
             publicHeadersPath: "apple/include",
             cxxSettings: [
-                .define("MINIDAW_VERSION", to: "\"0.13\""),
+                .define("MINIDAW_VERSION", to: "\"0.14\""),
                 .headerSearchPath("."),
                 .unsafeFlags(["-O3", "-fno-math-errno", "-fno-trapping-math"]),
             ],

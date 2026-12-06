@@ -5,7 +5,7 @@
 set -euo pipefail
 # GitHub shows "::error::" lines as annotations of the run (readable without the full log): see what failed and where.
 trap 'echo "::error::make-apple-app.sh failed at line $LINENO"' ERR
-out="$1"; version="${2:-0.13}"
+out="$1"; version="${2:-0.14}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 log="$(mktemp)"

@@ -13,7 +13,7 @@
 #   MiniDAWVulkan   the Vulkan version (X11 + Vulkan loader, no Qt)                      Linux
 # Packages: see packaging/ and the CPack section at the end.
 cmake_minimum_required(VERSION 3.21)
-project(MiniDAW VERSION 0.13.0 LANGUAGES CXX)
+project(MiniDAW VERSION 0.14.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,7 +23,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-set(MINIDAW_VERSION "0.13" CACHE STRING "Version shown in the program")
+set(MINIDAW_VERSION "0.14" CACHE STRING "Version shown in the program")
 option(MINIDAW_BUILD_QT "Build the Qt version" ON)
 option(MINIDAW_BUILD_VULKAN "Build the Vulkan version (Linux)" ON)
 option(MINIDAW_BUILD_TESTS "Build the tests" OFF)

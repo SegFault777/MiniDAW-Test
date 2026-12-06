@@ -1,5 +1,5 @@
 ; Installer of the old Qt version (legacy; the native version is installed by MiniDAW.iss).
-; Build:  ISCC.exe /DMyAppVersion=0.13 installer\MiniDAW-Qt.iss
+; Build:  ISCC.exe /DMyAppVersion=0.14 installer\MiniDAW-Qt.iss
 ; Expects the deployed application (MiniDAWQt.exe + Qt runtime) in dist\MiniDAWQt.
 
 #define MyAppName "MiniDAW"

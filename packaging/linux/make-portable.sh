@@ -2,7 +2,7 @@
 # A portable copy: unpack anywhere (a USB stick), run ./minidaw-<variant>; settings and autosaves stay in the "data" folder beside the program.
 #   make-portable.sh <qt|vulkan> <build-dir> <out-dir> <version>
 set -euo pipefail
-variant="$1"; build="$2"; outdir="$3"; version="${4:-0.13}"
+variant="$1"; build="$2"; outdir="$3"; version="${4:-0.14}"
 here="$(cd "$(dirname "$0")" && pwd)"
 name="MiniDAW-$version-$variant-linux-$(uname -m)-portable"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT

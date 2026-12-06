@@ -13,7 +13,7 @@ channel strips with insert effects and sends, **VST3 plug-ins**, **tempo and tim
 > "Ableton Live" of Ableton AG, "FL Studio" of Image-Line, "Pro Tools" of Avid Technology and "Cubase" and "VST" of
 > Steinberg Media Technologies GmbH.
 
-**Version 0.13** · License: GPL-3.0-or-later
+**Version 0.14** · License: GPL-3.0-or-later
 
 ## Editions
 
@@ -37,6 +37,13 @@ All three open the same `.mdaw` projects. Native and Vulkan run **portable** whe
 - **Duplicate Track** (`Ctrl+Shift+D`) copies a track with its regions, instrument and effects.
 - **Cycle** range (right-drag on the ruler), metronome (accents follow the time signature) and an
   optional one-bar **count-in**. **Volume automation** per track. Undo / redo for edits and tempo changes.
+
+### What is new in v0.14
+- **Twenty built-in instruments** that are calculated, not sampled: Grand Piano, Rhodes, Harpsichord, Hammond and pipe organ, FM synthesizer, pad, supersaw lead, 808 and electric bass, steel / nylon / electric guitar, string ensemble, harp, flute, saxophone, trumpet, vibraphone and choir (`docs/user/instruments.md`).
+- **Fifteen more functions** from Logic Pro, Ableton Live and Pro Tools: Convert Audio Hits to MIDI, Detect Chords, Transpose Project, Split Stereo Region, Duplicate Loop, Consolidate Regions, Region Speed, Convert Melody to MIDI, Close Gaps, Invert Polarity, Mono Mixdown, Fade All Regions, Remove Short Regions and more (`docs/user/editing.md`). Insert Silence and Delete Time now move the automation and the tempo changes too.
+- **VST3**: plug-ins keep their own bus layout (mono, 5.1, ...), 64-bit plug-ins work, blocks up to 8192 frames, and optional 2x / 4x oversampling (`docs/user/plugins.md`).
+- **Faster mixing**: the mixing loops of the engine work about 1.8 times faster on projects with fades and automation.
+- **Fixed**: the Apple (macOS 13) build, which has failed in CI since v0.13.
 
 ### What is new in v0.13
 - **Linux and macOS**: a CMake build, sound through ALSA (also reaches PipeWire and PulseAudio), `.deb`, `.tar.gz` and AppImage
@@ -247,7 +254,7 @@ export VST3_SDK_DIR=C:/dev/vst3sdk     # optional: git clone --recurse-submodule
 The tests need only `g++`: `bash tests/run.sh` (also on Linux). Without `VST3_SDK_DIR` (or if the SDK fails to
 build) MiniDAW is built without VST3 hosting. Set `MINIDAW_VERSION` to override the version string. The GitHub
 Actions workflow in `.github/workflows/build.yml` runs the tests, builds the installer and attaches it and the portable
-ZIP to a release when a tag such as `v0.13` is pushed. Details: [docs/dev/building.md](docs/dev/building.md).
+ZIP to a release when a tag such as `v0.14` is pushed. Details: [docs/dev/building.md](docs/dev/building.md).
 
 ## Architecture
 

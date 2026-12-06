@@ -4,7 +4,7 @@
 #   make-qt-app.sh <cmake-build-dir> <out-dir> <version>
 # The build: brew install qt cmake ninja; cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release; cmake --build build
 set -euo pipefail
-build="$1"; out="$2"; version="${3:-0.13}"
+build="$1"; out="$2"; version="${3:-0.14}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 app="$build/MiniDAW.app"
 [ -d "$app" ] || { echo "$app was not built" >&2; exit 1; }

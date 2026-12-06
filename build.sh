@@ -36,7 +36,7 @@
 # Optional:
 #   * VST3_SDK_DIR points to a checkout of https://github.com/steinbergmedia/vst3sdk (with submodules).
 #     When it is set and builds cleanly, the Native and Vulkan versions are built with VST3 hosting.
-#   * MINIDAW_VERSION overrides the version string (default 0.13).
+#   * MINIDAW_VERSION overrides the version string (default 0.14).
 set -euo pipefail
 
 # Git Bash would otherwise rewrite arguments such as /nologo into file paths.
@@ -50,7 +50,7 @@ DIST_NATIVE="$ROOT/dist-native/MiniDAW"
 DIST_PORTABLE="$ROOT/dist-portable/MiniDAW"
 DIST_VULKAN="$ROOT/dist-vulkan/MiniDAW"
 DIST_VULKAN_PORTABLE="$ROOT/dist-vulkan-portable/MiniDAW"
-VERSION="${MINIDAW_VERSION:-0.13}"
+VERSION="${MINIDAW_VERSION:-0.14}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 TARGET="${1:-build}"
 

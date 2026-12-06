@@ -4,7 +4,7 @@
 # (fetch-tools.sh downloads them).
 #   make-appimage.sh <qt|vulkan> <build-dir> <out-dir> <version>
 set -euo pipefail
-variant="$1"; build="$2"; outdir="$3"; version="${4:-0.13}"
+variant="$1"; build="$2"; outdir="$3"; version="${4:-0.14}"
 here="$(cd "$(dirname "$0")" && pwd)"
 tools="${MINIDAW_TOOLS:-/tmp/tools}"
 for t in linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage appimagetool-x86_64.AppImage; do

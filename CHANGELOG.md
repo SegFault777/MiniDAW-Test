@@ -2,11 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.14] - in progress
+## [0.14] - 2026-12-06
 
 ### Changed (wip1: Insert Silence / Delete Time, the mixing loops)
 - **Insert Silence and Delete Time move the automation and the tempo track too** (`src/core/Features13.cpp`): the points of the four automation lanes (volume, pan, send A, send B) behind the span move with the music; Insert Silence holds the value at the cut across the gap, Delete Time starts the value that was at the end of the span at its beginning. The tempo points move the same way, a tempo ramp across the cut is held flat over the gap, and a tempo point inside a deleted span hands its tempo to the beginning of the span. Still one undo step; the time signature track is not moved yet.
 - **`renderBlock` mixing loops** (`src/core/Session.cpp`): the fade curve (a sine per sample) of an audio region is worked out only inside the two fades, the rest is a plain gain (bit-identical output); the fader loop has a fixed case without any per-sample decision (bit-identical output, the default benchmark checksum did not change) and an automated case in which the pan law is not `cos` and `sin` for every sample but a rotation of (cos, sin) by a fixed angle in double precision. Output of automated tracks differs from before by at most one step of 16 bits. `tests/bench.cpp mix`: 32 audio tracks with fades and automation, 40 -> 70 times real time.
+### Fixed (wip2 to wip4: CI)
+- wip1 failed in every workflow: `tests/run.sh` ran the instrument test before building it (an old binary on the developer's machine hid this), and `Instruments.cpp` used `M_PI`, which MSVC does not define. Fixed in wip2; `tests/run.sh` is now checked with every test binary deleted first.
+- **The Apple build** (`Build Linux and macOS` > `macos-apple`, failing since v0.13): `Json.cpp` used `std::to_chars` for doubles (macOS 13.3 and later) while the Apple version targets macOS 13. A fallback with snprintf / strtod is used for that target (`MINIDAW_JSON_NO_TO_CHARS` forces it; `tests/json_fallback_test.cpp`). The error was found by letting the CI job print compiler errors as annotations, which can be read through the API without the log.
+- Version strings: every place says 0.14 (programs, installers, packaging scripts, `Package.swift`, CMake, CI).
+
 ### Added (wip2 to wip3: fifteen functions, VST3 limits)
 - **Fifteen more functions** (`src/core/Features14.cpp`; commands in `StudioCommands.cpp`, dialogs in `StudioDialogs.cpp`; each one undo step; listed in `docs/user/editing.md`): Logic Pro - Convert Audio Hits to MIDI, Detect Chords, Transpose Project, Split Stereo Region, Set (Rounded) Locators from Region. Ableton Live - Duplicate Loop, Consolidate Regions, Region Speed x2 and /2, Insert / Delete Bar at Playhead, Convert Melody to MIDI (autocorrelation pitch tracking). Pro Tools - Close Gaps, Invert Polarity, Mono Mixdown, Fade All Regions, Remove Short Regions. `Session::insertSilenceImpl` (no undo step) lets Duplicate Loop be one step.
 - **The audio side of the VST3 host is its own file** (`src/vst3/Vst3Process.h`, needs only the interface headers of the VST3 SDK, no Qt): any bus layout (mono, stereo, 5.1, 7.1 with a downmix), 64-bit plug-ins, blocks up to 8192 frames (was 2048), and oversampling by 2 or 4 (`MINIDAW_VST3_OVERSAMPLE`, a 129 / 257 tap Blackman filter, 64 frames of delay, error below -100 dB in the test). `Vst3Host.cpp` uses it. Described in `docs/user/plugins.md`.

@@ -10,7 +10,7 @@
 #include "Translator.h"
 
 #ifndef MINIDAW_VERSION
-#define MINIDAW_VERSION "0.13"
+#define MINIDAW_VERSION "0.14"
 #endif
 
 /// Portable mode (Linux): when a file "MiniDAW.portable" lies next to the program, the settings, the autosaves and everything else the program

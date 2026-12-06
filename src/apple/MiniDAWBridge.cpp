@@ -14,7 +14,7 @@
 #include "../platform/Audio.h"
 
 #ifndef MINIDAW_VERSION
-#define MINIDAW_VERSION "0.13"
+#define MINIDAW_VERSION "0.14"
 #endif
 
 struct MDSession {
