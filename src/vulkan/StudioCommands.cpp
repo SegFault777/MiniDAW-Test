@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the command registry. One table feeds the menus, the keyboard shortcuts, the command palette and the F1 sheet.
 #include <algorithm>
+#include "../core/Files.h"
 #include "Studio.h"
 
 namespace vkui {
@@ -41,6 +42,65 @@ void Studio::registerCommands() {
     addCmd("File", "Save", "Ctrl+S", 'S', C, [this] { doFile("save"); });
     addCmd("File", "Save As...", "Ctrl+Shift+S", 'S', C | S, [this] { doFile("saveas"); });
     sep("File");
+    // ---- v0.15: projects that carry their files
+    addCmd("File", "Save Project as Package...", "", 0, 0, [this] {
+        if (!m_host.folderDialog) { message("Folder dialogs are not available here."); return; }
+        const std::string d = m_host.folderDialog("Choose where the project folder is made");
+        if (d.empty()) return;
+        std::string name = m_s.projectPath().empty() ? std::string("My Project") : core::baseName(m_s.projectPath());
+        openDialog("Save Project as Package", {DlgField::note("Makes the folder <name> with the project and the folders Audio, Samples and Bounces, and copies all audio into them."), DlgField::input("Name", name)},
+                   [this, d](const std::vector<DlgField>& v) {
+                       core::Session::PackageReport rep;
+                       std::string err;
+                       if (!m_s.saveProjectAsPackage(d, v[0].text, rep, &err)) { message(err.empty() ? "The package could not be saved." : err); return; }
+                       message(fmt("Package saved: %1 files copied", std::to_string(rep.copied)) + (rep.missing.empty() ? "" : fmt(", %1 missing", std::to_string(rep.missing.size()))));
+                       if (m_host.setTitle) m_host.setTitle(core::baseName(rep.projectFile));
+                   }, "Save");
+    });
+    addCmd("File", "Collect Files into Project", "", 0, 0, [this] {
+        core::Session::PackageReport rep;
+        std::string err;
+        if (!m_s.collectFiles(rep, &err)) { message(err.empty() ? "Could not collect the files." : err); return; }
+        message(fmt("%1 files copied into the project folder", std::to_string(rep.copied)) + (rep.missing.empty() ? "" : fmt(", %1 missing", std::to_string(rep.missing.size()))));
+    });
+    addCmd("File", "Back Up Project (.zip)...", "", 0, 0, [this] {
+        if (!m_host.fileDialog) { message("File dialogs are not available here."); return; }
+        const std::string f = m_host.fileDialog("Back Up Project", "ZIP archive|*.zip", true);
+        if (f.empty()) return;
+        core::Session::PackageReport rep;
+        std::string err;
+        if (!m_s.backupProject(f, rep, &err)) { message(err.empty() ? "The backup failed." : err); return; }
+        message(fmt("Backup made: %1 files", std::to_string(rep.copied)) + (rep.missing.empty() ? "" : fmt(", %1 missing", std::to_string(rep.missing.size()))));
+    });
+    addCmd("File", "Open Backup...", "", 0, 0, [this] {
+        if (!m_host.fileDialog || !m_host.folderDialog) { message("File dialogs are not available here."); return; }
+        const std::string z = m_host.fileDialog("Open Backup", "ZIP archive|*.zip", false);
+        if (z.empty()) return;
+        const std::string d = m_host.folderDialog("Choose where the backup is unpacked");
+        if (d.empty()) return;
+        std::string pf, err;
+        if (!core::Session::restoreBackup(z, d, &pf, &err)) { message(err.empty() ? "The backup could not be opened." : err); return; }
+        guardUnsaved([this, pf] { std::string e; if (!m_s.loadProject(pf, &e)) message(e); else message("Backup opened"); });
+    });
+    addCmd("File", "Find Missing Files...", "", 0, 0, [this] {
+        const auto miss = m_s.missingFiles();
+        if (miss.empty()) { message("No audio file is missing."); return; }
+        if (!m_host.folderDialog) { message("Folder dialogs are not available here."); return; }
+        const std::string d = m_host.folderDialog(fmt("%1 files are missing: choose the folder to look in", std::to_string(miss.size())));
+        if (d.empty()) return;
+        const int n = m_s.relinkMissing(d);
+        message(fmt("%1 of the missing files were found again", std::to_string(n)));
+    }, [this] { return !m_s.missingFiles().empty(); });
+    addCmd("File", "Clean Up Unused Files...", "", 0, 0, [this] {
+        const auto unused = m_s.unusedFiles();
+        if (unused.empty()) { message("No unused files in the project folders."); return; }
+        openDialog("Clean Up Unused Files", {DlgField::note(fmt("%1 files in the folders Audio, Samples and Bounces are not used by the project (the undo history counts as use). They are deleted for good.", std::to_string(unused.size())))},
+                   [this](const std::vector<DlgField>&) {
+                       std::uint64_t freed = 0;
+                       const int n = m_s.removeUnusedFiles(&freed);
+                       message(fmt("%1 files deleted, ", std::to_string(n)) + fmt("%1 MB free", std::to_string(int(freed / (1024 * 1024)))));
+                   }, "Delete");
+    }, [this] { return !m_s.projectPath().empty(); });
     addCmd("File", "Import Audio...", "Ctrl+I", 'I', C, [this] { doFile("import"); });
     addCmd("File", "Import Logic Pro Project Folder...", "", 0, 0, [this] {
         if (!m_host.folderDialog) { message("Folder dialogs are not available here."); return; }

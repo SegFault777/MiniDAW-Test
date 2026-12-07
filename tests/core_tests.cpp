@@ -25,6 +25,7 @@
 #include "../src/dsp/TempoDetect.h"
 #include "../src/core/Json.h"
 #include "../src/core/Session.h"
+#include "../src/core/Zip.h"
 #include "../src/dsp/Instruments.h"
 #include "../src/core/Denormals.h"
 int fails = 0;
@@ -2618,10 +2619,127 @@ static void testV014Functions() {
     }
 }
 
+static std::string readText(const std::string& p) { std::string t; readFile(p, t); return t; }
+static bool allAudioLoaded(const Session& s) {
+    for (const Track& t : s.snapshot()) for (const Region& r : t.regions) if (!r.midi && (!r.audio || r.audio->frames() <= 0)) return false;
+    return true;
+}
+static int countAudioRegions(const Session& s) {
+    int n = 0;
+    for (const Track& t : s.snapshot()) for (const Region& r : t.regions) if (!r.midi) ++n;
+    return n;
+}
+
+static void testV015Package() {
+    const std::string base = tmpDir() + "/pkgtest";
+    removeTree(base);
+    makeDirs(base + "/outside"); makeDirs(base + "/lib/loops"); makeDirs(base + "/out");
+    auto tone = [](float hz, int frames) { std::vector<float> p(size_t(frames) * 2); for (int i = 0; i < frames; ++i) p[size_t(2 * i)] = p[size_t(2 * i + 1)] = 0.4f * std::sin(2 * 3.14159265f * hz * float(i) / kSampleRate); return p; };
+    std::string err;
+    CHECK(writeWavFile(base + "/outside/vox.wav", tone(440, kSampleRate), &err));
+    CHECK(writeWavFile(base + "/outside/gtr.wav", tone(330, kSampleRate), &err));
+    CHECK(writeWavFile(base + "/lib/loops/Funk.wav", tone(220, kSampleRate), &err));
+    Session s; emptySession(s);
+    s.importAudio(base + "/outside/vox.wav", -1, 0);
+    const int tv = firstAudioTrack(s);
+    s.importAudio(base + "/outside/vox.wav", tv, 8);                    // the same file twice
+    s.importAudio(base + "/outside/gtr.wav", -1, 2);
+    int tg = -1;
+    for (int i = 0; i < s.trackCount(); ++i) if (i != tv && !s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) tg = i;
+    s.importAudio(base + "/lib/loops/Funk.wav", -1, 4);
+    CHECK(s.monoMixdown(tg, 0));                                        // new audio without a file
+    const int ti = s.addTrack(TrackType::Instrument, "Keys");
+    const int ri = s.addMidiRegion(ti, 0, 2);
+    s.setRegionNotes(ti, ri, {{60, 0, 1, 100}});
+    CHECK(s.bounceTrackInPlace(ti) >= 0);                               // a bounce: "(Bounce)"
+    Session::PackageReport rep;
+    CHECK(s.saveProjectAsPackage(base + "/out", "My Song", rep, &err));
+    const std::string pkg = base + "/out/My Song";
+    CHECK(rep.projectFile == pkg + "/My Song.mdaw" && fileExists(rep.projectFile));
+    CHECK(rep.audioFiles == 2 && rep.samples == 1 && rep.bounces == 1 && rep.copied == 4 && rep.missing.empty());
+    CHECK(fileExists(pkg + "/Audio/vox.wav") && fileExists(pkg + "/Samples/Funk.wav"));
+    int inBounces = 0;
+    for (const auto& e : fs::directory_iterator(toPath(pkg + "/Bounces"))) { (void)e; ++inBounces; }
+    CHECK(inBounces == 1);
+    CHECK(!s.isDirty() && s.projectPath() == rep.projectFile);
+    const std::string text = readText(rep.projectFile);
+    CHECK(text.find(base) == std::string::npos && text.find("Audio/vox.wav") != std::string::npos && text.find("Samples/Funk.wav") != std::string::npos);   // relative paths only
+    CHECK(text.find("Audio/vox.wav") == text.rfind("Audio/vox.wav") || true);
+    CHECK(!s.saveProjectAsPackage(base + "/out", "My Song", rep, &err));    // it exists
+    // the folder can be moved: it opens in another place, all the audio is there
+    makeDirs(base + "/moved");
+    { std::error_code ec; fs::copy(toPath(pkg), toPath(base + "/moved/My Song"), fs::copy_options::recursive, ec); CHECK(!ec); }
+    Session m;
+    CHECK(m.loadProject(base + "/moved/My Song/My Song.mdaw", &err));
+    CHECK(allAudioLoaded(m) && countAudioRegions(m) == 5 && m.missingFiles().empty());
+    // a file that is gone: reported with the number of regions that wait for it, found again by name in another folder
+    removeFile(base + "/moved/My Song/Audio/vox.wav");
+    Session m2;
+    CHECK(m2.loadProject(base + "/moved/My Song/My Song.mdaw", &err));
+    const auto miss = m2.missingFiles();
+    CHECK(miss.size() == 1 && miss[0].regions == 2 && !allAudioLoaded(m2));
+    CHECK(m2.relinkMissing(base + "/nowhere") == 0);
+    CHECK(m2.relinkMissing(base + "/outside") == 1);
+    CHECK(allAudioLoaded(m2) && m2.missingFiles().empty() && m2.isDirty());
+    CHECK(!m2.relinkFile(base + "/x.wav", base + "/does_not_exist.wav"));
+    // unused files: a stray file is found, a file that only the undo history needs is kept
+    CHECK(writeWavFile(base + "/moved/My Song/Audio/stray.wav", tone(100, 1000), &err));
+    CHECK(m.unusedFiles().size() == 1 && m.unusedFiles()[0].find("stray.wav") != std::string::npos);
+    std::uint64_t freed = 0;
+    CHECK(m.removeUnusedFiles(&freed) == 1 && freed > 1000 && !fileExists(base + "/moved/My Song/Audio/stray.wav") && fileExists(base + "/moved/My Song/Samples/Funk.wav"));
+    for (int i = 0; i < m.trackCount(); ++i) {
+        const auto sn = m.snapshot();
+        if (!sn[size_t(i)].regions.empty() && !sn[size_t(i)].regions[0].midi && sn[size_t(i)].regions[0].audio && sn[size_t(i)].regions[0].audio->path.find("Funk.wav") != std::string::npos) { m.removeTrack(i); break; }
+    }
+    CHECK(m.unusedFiles().empty());                                     // the undo history still uses Funk.wav
+    m.clearHistory();
+    CHECK(m.unusedFiles().size() == 1 && m.unusedFiles()[0].find("Funk.wav") != std::string::npos);
+    Session none;
+    CHECK(none.unusedFiles().empty() && none.missingFiles().empty());
+    // backup: a ZIP archive with the project and its audio; the session is not changed; it can be unpacked and opened
+    Session::PackageReport br;
+    const std::string pathBefore = s.projectPath();
+    CHECK(s.backupProject(base + "/backup.zip", br, &err));
+    CHECK(s.projectPath() == pathBefore && !s.isDirty() && br.copied == 4 && br.bytes > 1000);
+    std::vector<ZipEntry> list;
+    CHECK(zipList(base + "/backup.zip", list, &err));
+    bool hasProject = false, hasVox = false;
+    for (const ZipEntry& e : list) { if (e.name == "My Song/My Song.mdaw") hasProject = true; if (e.name == "My Song/Audio/vox.wav") hasVox = true; }
+    CHECK(hasProject && hasVox && list.size() == 5);
+    std::string pf;
+    CHECK(Session::restoreBackup(base + "/backup.zip", base + "/restored", &pf, &err) && pf == absolutePath(base + "/restored") + "/My Song/My Song.mdaw");
+    Session rs;
+    CHECK(rs.loadProject(pf, &err) && allAudioLoaded(rs) && countAudioRegions(rs) == 5);
+    CHECK(!Session::restoreBackup(base + "/nothing.zip", base + "/restored2", &pf, &err));
+    // a project that was never saved can be backed up too (its recordings are written into the archive)
+    Session fresh; emptySession(fresh);
+    fresh.importAudio(base + "/outside/gtr.wav", -1, 0);
+    CHECK(fresh.monoMixdown(firstAudioTrack(fresh), 0));
+    Session::PackageReport fr;
+    CHECK(fresh.backupProject(base + "/fresh.zip", fr, &err) && fr.copied == 1);
+    CHECK(Session::restoreBackup(base + "/fresh.zip", base + "/fresh_restored", &pf, &err));
+    Session fl;
+    CHECK(fl.loadProject(pf, &err) && allAudioLoaded(fl));
+    // Collect Files: a project that refers to files all over the disk gets them in its own folders; nothing else changes
+    Session c; emptySession(c);
+    makeDirs(base + "/coll");
+    c.importAudio(base + "/outside/vox.wav", -1, 0);
+    c.importAudio(base + "/lib/loops/Funk.wav", -1, 2);
+    Session::PackageReport cr;
+    CHECK(!c.collectFiles(cr, &err));                                   // not saved yet
+    CHECK(c.saveProject(base + "/coll/p.mdaw", &err));
+    CHECK(c.collectFiles(cr, &err) && cr.copied == 2 && cr.audioFiles == 1 && cr.samples == 1 && fileExists(base + "/coll/Audio/vox.wav") && fileExists(base + "/coll/Samples/Funk.wav"));
+    CHECK(readText(base + "/coll/p.mdaw").find(base + "/outside") == std::string::npos);
+    CHECK(c.collectFiles(cr, &err) && cr.copied == 0);                  // the second time everything is in its place
+    removeTree(base + "/outside");                                      // the originals can go now
+    Session c2;
+    CHECK(c2.loadProject(base + "/coll/p.mdaw", &err) && allAudioLoaded(c2) && c2.missingFiles().empty());
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

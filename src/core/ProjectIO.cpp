@@ -297,7 +297,7 @@ void Session::markRecovered() {
 
 /// Writes the project. An autosave never changes the project's path or dirty state; it keeps every
 /// path absolute and stores new recordings once in '<autosave dir>/audio'.
-bool Session::writeProject(const std::string& path, bool autosave, std::string* error) {
+bool Session::writeProject(const std::string& path, bool autosave, std::string* error, const PackageMap* packageMap) {
     const std::string dir = parentDir(path);
     const std::string audioDir = baseName(path) + "_audio";
     const std::vector<Track> tracksSnapshot = snapshot();
@@ -376,9 +376,15 @@ bool Session::writeProject(const std::string& path, bool autosave, std::string* 
             } else {
                 const auto src = r.source ? r.source : r.audio;
                 std::string p = src ? src->path : r.pendingPath;
+                bool mapped = false;       // a package or backup says where this audio goes
+                if (packageMap) {
+                    auto it = src ? packageMap->byData.find(src.get()) : packageMap->byData.end();
+                    if (it != packageMap->byData.end()) { p = it->second; mapped = true; }
+                    else { const auto jt = packageMap->byPath.find(p); if (jt != packageMap->byPath.end()) { p = jt->second; mapped = true; } }
+                }
                 // Audio that only exists in the autosave folder counts as fresh when the project is really saved.
-                const bool inAutosave = !autosave && src && !m_autosaveDir.empty() && startsWith(p, m_autosaveDir);
-                if (autosave && src && p.empty()) {   // fresh recording: written once, reused by the next autosaves
+                const bool inAutosave = !mapped && !autosave && src && !m_autosaveDir.empty() && startsWith(p, m_autosaveDir);
+                if (!mapped && autosave && src && p.empty()) {   // fresh recording: written once, reused by the next autosaves
                     const auto it = m_autoFiles.find(src.get());
                     if (it != m_autoFiles.end() && !it->second.first.expired()) {
                         p = it->second.second;
@@ -391,7 +397,7 @@ bool Session::writeProject(const std::string& path, bool autosave, std::string* 
                         p = file;
                     }
                 }
-                if (src && (p.empty() || inAutosave)) {   // a fresh recording: store it next to the project file
+                if (!mapped && src && (p.empty() || inAutosave)) {   // a fresh recording: store it next to the project file
                     makeDirs(dir + "/" + audioDir);
                     std::string file;
                     do { file = dir + "/" + audioDir + "/take_" + std::to_string(take++) + ".wav"; } while (fileExists(file));
@@ -641,8 +647,13 @@ bool Session::loadProject(const std::string& path, std::string* error) {
     if (m_hooks.loopChanged) m_hooks.loopChanged();
 
     // Decode the referenced audio files and attach them to their regions.
-    for (const std::string& p : toDecode) {
-        decodeAsync(p, [this, p](std::shared_ptr<AudioData> data, std::string) {
+    for (const std::string& p : toDecode) decodeAndAttach(p);
+    return true;
+}
+
+/// Decodes an audio file in the background and gives it to every region that waits for it (after a project was loaded or a missing file was linked again).
+void Session::decodeAndAttach(const std::string& p) {
+    decodeAsync(p, [this, p](std::shared_ptr<AudioData> data, std::string) {
             if (!data) { message(tr("Missing audio file: %1").arg(p)); return; }
             const auto tmap = tempoMap();
             struct Job { int trackId; size_t ri; Region copy; };
@@ -685,8 +696,6 @@ bool Session::loadProject(const std::string& path, std::string* error) {
             }
             if (m_hooks.changed) m_hooks.changed(false);
         });
-    }
-    return true;
 }
 
 // ------------------------------------------------------------------ bounce

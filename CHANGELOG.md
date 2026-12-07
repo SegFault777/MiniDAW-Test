@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.15] - in progress
+
+### Added (wip1: projects that carry their files)
+- **Save Project as Package, Collect Files, Back Up / Open Backup, Find Missing Files, Clean Up Unused Files** (`src/core/ProjectPackage.cpp`, File menu; `docs/user/projects-and-backup.md`). The package folder holds the project and the folders `Audio`, `Samples` (library loops) and `Bounces`; paths are relative; a file used by several regions is copied once (also when each region decoded its own copy); recordings without a file are written as WAV; the undo history counts as use when files are cleaned up. `writeProject` got a `PackageMap` (where the audio of each file goes), `decodeAndAttach` was cut out of `loadProject` for the relinking.
+- **ZIP without a library** (`src/core/Zip.{h,cpp}`): CRC-32, Deflate (LZ77 with the fixed Huffman code) and a complete Inflate (stored, fixed and dynamic blocks), archives with UTF-8 names, refusal of names that leave the folder (zip slip) and of damaged data (checksum). No ZIP64: 4 GiB limit.
+- Tests: `tests/zip_tests.cpp` (round trips, damaged streams, archives written by us are read by Python's `zipfile` and the other way round), `testV015Package` (package, move, missing file, relink, unused files and undo history, backup, restore, Collect Files).
+
 ## [0.14] - 2026-12-06
 
 ### Changed (wip1: Insert Silence / Delete Time, the mixing loops)

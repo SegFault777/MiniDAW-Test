@@ -351,6 +351,37 @@ public:
     // ---- Autosave and crash recovery ----
     void setAutosaveDir(const std::string& dir) { m_autosaveDir = dir; }
     std::string autosavePath() const;
+
+    // ---- v0.15: projects that carry their files (src/core/ProjectPackage.cpp) ----
+    struct PackageReport {
+        int audioFiles = 0, samples = 0, bounces = 0;     ///< files in the folders Audio, Samples and Bounces
+        int copied = 0;                                   ///< files copied or written (a file that was already in its place is not copied again)
+        std::uint64_t bytes = 0;                          ///< size of everything that was copied or written
+        std::vector<std::string> missing;                 ///< audio files that could not be found (the regions keep waiting for them)
+        std::string projectFile;                          ///< the .mdaw file (of the package, or the backup's name)
+    };
+    struct MissingFile { std::string path; int regions = 0; };
+    /// Save Project as Package: creates '<folder>/<name>/' with '<name>.mdaw' and the folders Audio (recordings and imported audio), Samples (loops
+    /// from the library) and Bounces (bounced tracks), copies every audio file the project uses into them (a file that several regions use is
+    /// copied once; a recording that was never saved is written as a WAV file), and saves the project with paths relative to its folder. The project
+    /// now belongs to the package. Files that cannot be found are reported and stay missing.
+    bool saveProjectAsPackage(const std::string& folder, const std::string& name, PackageReport& report, std::string* error = nullptr);
+    /// The same for the folder of the project that is open (Collect Files): what lies outside the folders Audio, Samples and Bounces is copied in.
+    bool collectFiles(PackageReport& report, std::string* error = nullptr);
+    /// Back Up Project: a ZIP archive with '<name>/<name>.mdaw' and the audio, made from the project as it is now. The project itself is not changed.
+    bool backupProject(const std::string& zipPath, PackageReport& report, std::string* error = nullptr);
+    /// Opens a backup: unpacks it into 'destFolder' and returns the project file in 'projectFile' (it is not loaded).
+    static bool restoreBackup(const std::string& zipPath, const std::string& destFolder, std::string* projectFile, std::string* error = nullptr);
+    /// Audio files that regions wait for but that are not there.
+    std::vector<MissingFile> missingFiles() const;
+    /// Link a missing file again: every region that waits for 'oldPath' uses 'newPath' (the file is read in the background).
+    bool relinkFile(const std::string& oldPath, const std::string& newPath);
+    /// Looks for the missing files by name in 'searchFolder' and below it; returns how many were found.
+    int relinkMissing(const std::string& searchFolder);
+    /// Files in the project's Audio, Samples and Bounces folders (and '<name>_audio') that no region uses, not even in the undo history.
+    std::vector<std::string> unusedFiles() const;
+    /// Deletes them for good; returns how many files; 'freed' gets their size.
+    int removeUnusedFiles(std::uint64_t* freed = nullptr);
     bool hasAutosave() const;
     bool autosave(std::string* error = nullptr);
     void clearAutosave();
@@ -390,7 +421,10 @@ private:
     void addClicks(i64 timelineFrame, int frames, float* out);
     void masterProcess(float* buf, int frames);
     void setTempoMap(std::shared_ptr<const dsp::TempoMap> map, bool commit);
-    bool writeProject(const std::string& path, bool autosave, std::string* error);
+    /// Where the audio of a package or a backup goes: a recording that has no file yet (by its data), a file that exists (by its path).
+    struct PackageMap { std::map<const AudioData*, std::string> byData; std::map<std::string, std::string> byPath; };
+    bool writeProject(const std::string& path, bool autosave, std::string* error, const PackageMap* packageMap = nullptr);
+    void decodeAndAttach(const std::string& path);   // read an audio file in the background and give it to the regions that wait for it
     void ensureScratch(size_t need);
     /// Cuts a region in two at a beat (pure: no lock, no undo). False when the beat is not inside the region.
     bool splitPieces(const Region& orig, double atBeat, const dsp::TempoMap& tm, Region& a, Region& b) const;
