@@ -67,6 +67,20 @@ double bpmFromName(const std::string& name) {
 }
 
 const char* const kAutoKeys[4] = {"volAuto", "panAuto", "sendAAuto", "sendBAuto"};
+
+/// [beat, value] or [beat, value, curve] when the segment is not linear.
+Json pointToJson(const AutoPoint& p) {
+    Json::Array a{p.beat, double(p.value)};
+    if (p.curve != kCurveLinear) a.push_back(Json(int(p.curve)));
+    return Json(a);
+}
+bool pointFromJson(const Json& a, AutoPoint& p) {
+    if (a.size() < 2) return false;
+    p.beat = a.items()[0].toDouble();
+    p.value = float(a.items()[1].toDouble());
+    p.curve = a.size() >= 3 ? std::uint8_t(std::clamp(int(a.items()[2].toDouble()), 0, 2)) : std::uint8_t(kCurveLinear);
+    return true;
+}
 }  // namespace
 
 void Session::importAudio(const std::string& path, int track, double startBeat) {
@@ -346,8 +360,27 @@ bool Session::writeProject(const std::string& path, bool autosave, std::string* 
             const auto& pts = t.autoOf(AutoParam(k));
             if (k > 0 && pts.empty()) continue;   // older files only know volAuto
             Json autom = Json::array();
-            for (const AutoPoint& p : pts) autom.push(Json(Json::Array{p.beat, double(p.value)}));
+            for (const AutoPoint& p : pts) autom.push(pointToJson(p));
             o[kAutoKeys[k]] = autom;
+        }
+        bool modes = false, locks = false;
+        for (int k = 0; k < 4; ++k) { modes = modes || t.autoMode[k] != AutoMode::Read; locks = locks || t.autoLocked[k]; }
+        if (modes) { Json m = Json::array(); for (int k = 0; k < 4; ++k) m.push(Json(int(t.autoMode[k]))); o["autoMode"] = m; }
+        if (locks) { Json m = Json::array(); for (int k = 0; k < 4; ++k) m.push(Json(t.autoLocked[k])); o["autoLocked"] = m; }
+        if (!t.paramLanes.empty()) {
+            Json lanes = Json::array();
+            for (const ParamLane& pl : t.paramLanes) {
+                Json lo = Json::object();
+                lo["slot"] = pl.slot;
+                lo["param"] = pl.param;
+                lo["mode"] = int(pl.mode);
+                if (pl.locked) lo["locked"] = true;
+                Json pts = Json::array();
+                for (const AutoPoint& p : pl.points) pts.push(pointToJson(p));
+                lo["points"] = pts;
+                lanes.push(lo);
+            }
+            o["paramLanes"] = lanes;
         }
 
         Json regs = Json::array();
@@ -586,8 +619,18 @@ bool Session::loadProject(const std::string& path, std::string* error) {
                 t.inserts.push_back(fx);
             }
             for (int k = 0; k < 4; ++k)
-                for (const Json& a : o[kAutoKeys[k]].items())
-                    if (a.size() == 2) t.autoOf(AutoParam(k)).push_back({a.items()[0].toDouble(), float(a.items()[1].toDouble())});
+                for (const Json& a : o[kAutoKeys[k]].items()) { AutoPoint ap; if (pointFromJson(a, ap)) t.autoOf(AutoParam(k)).push_back(ap); }
+            for (int k = 0; k < 4 && k < int(o["autoMode"].size()); ++k) t.autoMode[k] = AutoMode(std::clamp(int(o["autoMode"].items()[size_t(k)].toDouble()), 0, 4));
+            for (int k = 0; k < 4 && k < int(o["autoLocked"].size()); ++k) t.autoLocked[k] = o["autoLocked"].items()[size_t(k)].toBool();
+            for (const Json& lo : o["paramLanes"].items()) {
+                ParamLane pl;
+                pl.slot = int(lo["slot"].toDouble(-1));
+                pl.param = lo["param"].toString();
+                pl.mode = AutoMode(std::clamp(int(lo["mode"].toDouble(1)), 0, 4));
+                pl.locked = lo["locked"].toBool();
+                for (const Json& a : lo["points"].items()) { AutoPoint ap; if (pointFromJson(a, ap)) pl.points.push_back(ap); }
+                if (!pl.param.empty()) t.paramLanes.push_back(std::move(pl));
+            }
             for (const Json& ro : o["regions"].items()) {
                 Region r;
                 r.name = ro["name"].toString();

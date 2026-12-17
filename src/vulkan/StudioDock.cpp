@@ -267,11 +267,15 @@ void Studio::drawChannel(const Rect& c, int ti) {
         std::snprintf(pb, sizeof pb, p == 0 ? "C" : p < 0 ? "L%d" : "R%d", int(std::fabs(p) * 100));
         if (narrow) {
             if (g.knob(g.id("pan", t.id), {c.x + 8, y, c.w - 16, 40}, p, -1.f, 1.f, 0.f, "Pan", pb, accent)) m_s.setPan(ti, p);
+            trackTouch("pan:" + std::to_string(ti), ti, 1, g.isActive(g.id("pan", t.id)));
         } else {
             const float kw = (c.w - 16) / 3.f;
             if (g.knob(g.id("sa", t.id), {c.x + 8, y, kw, 40}, a, 0.f, 1.f, 0.f, "Rev", {}, rgb(0x4f, 0xc3, 0xe8))) m_s.setSendA(ti, a);
             if (g.knob(g.id("sb", t.id), {c.x + 8 + kw, y, kw, 40}, b, 0.f, 1.f, 0.f, "Echo", {}, rgb(0xb9, 0xd9, 0x4a))) m_s.setSendB(ti, b);
             if (g.knob(g.id("pan", t.id), {c.x + 8 + 2 * kw, y, kw, 40}, p, -1.f, 1.f, 0.f, "Pan", pb, accent)) m_s.setPan(ti, p);
+            trackTouch("pan:" + std::to_string(ti), ti, 1, g.isActive(g.id("pan", t.id)));
+            trackTouch("sa:" + std::to_string(ti), ti, 2, g.isActive(g.id("sa", t.id)));
+            trackTouch("sb:" + std::to_string(ti), ti, 3, g.isActive(g.id("sb", t.id)));
         }
         y += 44;
     }
@@ -289,6 +293,7 @@ void Studio::drawChannel(const Rect& c, int ti) {
     const Rect fr{c.x + 6, y, 36, std::max(40.f, c.bottom() - y - footer)};
     float pos = gainToPos(t.volume);
     if (g.fader(g.id("fader", t.id), fr, pos, 0.f, 1.f, gainToPos(0.8f), col)) m_s.setVolume(ti, posToGain(pos));
+    trackTouch("vol:" + std::to_string(ti), ti, 0, g.isActive(g.id("fader", t.id)));
     faderScale(dl, fr, fr.right() + 1, !narrow && fr.h >= 80);
     const float mx = c.right() - (narrow ? 20.f : 24.f);
     segMeter(dl, {mx, fr.y + 8, 7, fr.h - 16}, t.peakL);
@@ -361,7 +366,10 @@ void Studio::drawDevices(const Rect& r) {
             else v01 = (p.get() - p.min) / std::max(1e-9f, p.max - p.min);
             float vv = v01;
             const float defT = p.log && p.min > 0 ? std::log(std::max(p.def, p.min) / p.min) / std::log(p.max / p.min) : (p.def - p.min) / std::max(1e-9f, p.max - p.min);
-            if (g.knob(kid, k, vv, 0.f, 1.f, defT, p.name, paramText(p), accentCol)) {
+            const bool changed = g.knob(kid, k, vv, 0.f, 1.f, defT, p.name, paramText(p), accentCol);
+            if (const int lane = paramLaneOf(m_selTrack, cardId, p.name); lane >= 0 || m_touching.count("p:" + std::to_string(m_selTrack) + ":" + std::to_string(cardId) + ":" + p.name))
+                trackTouch("p:" + std::to_string(m_selTrack) + ":" + std::to_string(cardId) + ":" + p.name, m_selTrack, lane, g.isActive(kid));
+            if (changed) {
                 const float nv = p.log && p.min > 0 ? p.min * std::pow(p.max / p.min, vv) : p.min + vv * (p.max - p.min);
                 p.set(p.stepped ? std::round(nv) : nv);
                 m_s.markDirty();

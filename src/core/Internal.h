@@ -12,15 +12,18 @@
 namespace core {
 namespace detail {
 
-/// Automation value (linear interpolation between breakpoints); 'fallback' when the lane is empty.
+/// Automation value: the segment that starts at a point is linear, smooth or a step (see AutoCurve); 'fallback' when the lane is empty.
 inline float autoValue(const std::vector<AutoPoint>& p, double beat, float fallback) {
     if (p.empty()) return fallback;
     if (beat <= p.front().beat) return p.front().value;
     if (beat >= p.back().beat) return p.back().value;
     for (size_t i = 1; i < p.size(); ++i) {
         if (beat <= p[i].beat) {
-            const float f = float((beat - p[i - 1].beat) / std::max(p[i].beat - p[i - 1].beat, 1e-9));
-            return p[i - 1].value + (p[i].value - p[i - 1].value) * f;
+            const AutoPoint& a = p[i - 1];
+            if (a.curve == kCurveStep) return beat >= p[i].beat ? p[i].value : a.value;
+            float f = float((beat - a.beat) / std::max(p[i].beat - a.beat, 1e-9));
+            if (a.curve == kCurveSmooth) f = f * f * (3.f - 2.f * f);
+            return a.value + (p[i].value - a.value) * f;
         }
     }
     return p.back().value;

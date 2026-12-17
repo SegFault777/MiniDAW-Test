@@ -352,6 +352,39 @@ public:
     void setAutosaveDir(const std::string& dir) { m_autosaveDir = dir; }
     std::string autosavePath() const;
 
+    // ---- v0.15: automation of any parameter (src/core/Automation15.cpp) ----
+    // Lane numbers of a track: 0..3 are volume, pan, send A and send B; 4 and up are the track's ParamLanes (lane - 4).
+    static constexpr int kBuiltinLanes = 4;
+    int laneCount(int t) const;
+    /// A lane for a parameter of the instrument (slot -1) or of an insert (slot 0, 1, ...), found by the parameter's name. Returns its lane number
+    /// (the existing one when there is one already), or -1 when the track, the slot or the parameter does not exist.
+    int addParamLane(int t, int slot, const std::string& param);
+    bool removeParamLane(int t, int lane);
+    /// Name and range of a lane ("Volume", "Insert 1: Filter > Cutoff"); the range of a parameter that is not there (any more) is 0..1.
+    std::string laneName(int t, int lane) const;
+    std::pair<float, float> laneRange(int t, int lane) const;
+    /// Replaces the points of a lane (sorted and limited to the range of the lane). False when the lane is locked or does not exist.
+    bool setLaneAuto(int t, int lane, std::vector<AutoPoint> points, bool undoStep = true);
+    /// What the lane would show when it has no points: the fader, or the current value of the parameter.
+    float laneValue(int t, int lane) const;
+    bool setLaneMode(int t, int lane, AutoMode mode);
+    bool setLaneLocked(int t, int lane, bool locked);
+    bool laneLocked(int t, int lane) const;
+    /// The control of a lane is held (true) or let go (false): what Touch and Latch wait for. The user interface calls it when a knob or fader is
+    /// pressed or released, a plug-in window when the plug-in begins and ends an edit.
+    void automationTouch(int t, int lane, bool down);
+    /// Copy, cut and paste of the points of a lane between two beats. Pasting scales the values to the range of the target lane, so that a copy
+    /// of a volume curve can become a filter sweep. The clipboard is shared by all lanes.
+    bool copyAutomation(int t, int lane, double beatA, double beatB);
+    bool cutAutomation(int t, int lane, double beatA, double beatB);
+    bool pasteAutomation(int t, int lane, double atBeat);
+    bool deleteAutomationRange(int t, int lane, double beatA, double beatB);
+    bool hasAutomationClip() const { return !m_autoClip.points.empty() || m_autoClip.length > 0; }
+    /// With 'follow' on, moving a region also moves the automation points under it (all lanes of its track). Off by default: automation belongs to
+    /// the track, not to the regions.
+    void setAutomationFollowsRegions(bool follow) { m_autoFollowsRegions = follow; }
+    bool automationFollowsRegions() const { return m_autoFollowsRegions.load(); }
+
     // ---- v0.15: projects that carry their files (src/core/ProjectPackage.cpp) ----
     struct PackageReport {
         int audioFiles = 0, samples = 0, bounces = 0;     ///< files in the folders Audio, Samples and Bounces
@@ -424,6 +457,14 @@ private:
     /// Where the audio of a package or a backup goes: a recording that has no file yet (by its data), a file that exists (by its path).
     struct PackageMap { std::map<const AudioData*, std::string> byData; std::map<std::string, std::string> byPath; };
     bool writeProject(const std::string& path, bool autosave, std::string* error, const PackageMap* packageMap = nullptr);
+    // automation
+    void automationTick(double beat0, double beat1, bool running);   // from renderBlock (m_mutex held)
+    void finishAutomationWrite();
+    void shiftAutomation(int t, double from, double to, double delta);
+    static bool readsLane(const Track& t, int k) { return t.autoMode[k] != AutoMode::Off && !t.autoRt[k].writing; }
+    struct AutoClip { std::vector<AutoPoint> points; double length = 0; };   // values 0..1 within the lane's range
+    AutoClip m_autoClip;
+    std::atomic<bool> m_autoFollowsRegions{false};
     void decodeAndAttach(const std::string& path);   // read an audio file in the background and give it to the regions that wait for it
     void ensureScratch(size_t need);
     /// Cuts a region in two at a beat (pure: no lock, no undo). False when the beat is not inside the region.

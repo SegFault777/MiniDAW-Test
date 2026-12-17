@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "Id3.h"
@@ -69,9 +70,36 @@ struct Region {
     bool flexed() const { return follow || std::abs(semitones) > 0.01; }
 };
 
+/// How the line goes from one automation point to the next one (the segment that starts at the point).
+enum AutoCurve : std::uint8_t { kCurveLinear = 0, kCurveSmooth = 1, kCurveStep = 2 };
+
 struct AutoPoint {
     double beat = 0;
     float value = 0;   // value of the automated parameter (see autoRange)
+    std::uint8_t curve = kCurveLinear;   // linear, smooth (slow at both ends) or step (holds the value until the next point)
+};
+
+/// What a lane does during playback (v0.15). Off: the lane is ignored. Read: the lane moves the parameter. Write: the parameter is written into
+/// the lane from the moment playback starts. Touch: only while the control is held. Latch: from the first touch until playback stops.
+enum class AutoMode : std::uint8_t { Off, Read, Touch, Latch, Write };
+
+/// What the engine remembers while it records a lane (not saved).
+struct LaneRt {
+    bool touched = false, latched = false, writing = false, wrote = false;
+    double lastBeat = -1, lastHead = 0, wFrom = 0, wTo = 0;
+    float lastValue = 0;
+    std::vector<AutoPoint> old;   // the lane as it was when the pass began: where it returns to when the control is let go
+};
+
+/// A lane for any parameter of the track's instrument (slot -1) or of one of its inserts (slot 0, 1, ...), found by the parameter's name. Plug-in
+/// parameters (VST3) are parameters like the others. The values are in the parameter's own range.
+struct ParamLane {
+    int slot = -1;
+    std::string param;
+    std::vector<AutoPoint> points;
+    AutoMode mode = AutoMode::Read;
+    bool locked = false;
+    LaneRt rt;
 };
 
 /// Parameters of a track that can be automated.
@@ -102,6 +130,10 @@ struct Track {
     std::string instrumentId;                      // "synth", "drumkit" or "vst3:..."
     int preset = 0;
     std::vector<AutoPoint> volAuto, panAuto, sendAAuto, sendBAuto;
+    AutoMode autoMode[4] = {AutoMode::Read, AutoMode::Read, AutoMode::Read, AutoMode::Read};   // of the four lanes above
+    bool autoLocked[4] = {false, false, false, false};
+    LaneRt autoRt[4];
+    std::vector<ParamLane> paramLanes;                                                          // v0.15: lanes for other parameters
     float peakL = 0, peakR = 0;
 
     std::vector<AutoPoint>& autoOf(AutoParam p) {

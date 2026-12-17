@@ -344,7 +344,15 @@ void Session::setDrummerParams(int track, int region, const dsp::DrummerParams& 
     auto& regs = m_tracks[size_t(t)].regions; Region& rg = regs[size_t(r)]; __VA_ARGS__ }
 
 void Session::moveRegion(int t, int r, double startBeat) {
-    REGION_OP(rg.start = std::max(0.0, startBeat);)
+    const bool follow = m_autoFollowsRegions.load();
+    const auto tm = follow ? tempoMap() : std::shared_ptr<const dsp::TempoMap>();
+    double a = 0, b = 0, delta = 0;
+    REGION_OP(
+        if (follow) { a = rg.start; b = rg.start + regionBeats(rg); }
+        rg.start = std::max(0.0, startBeat);
+        if (follow) delta = rg.start - a;
+    )
+    if (follow && delta != 0) shiftAutomation(t, a, b, delta);   // "Automation follows regions": the points under the region move with it
     changed(false);
 }
 
@@ -937,6 +945,7 @@ void Session::pause() {
     if (!m_playing) return;
     stopRecording();
     m_playing = false;
+    finishAutomationWrite();   // thin what was written, hand the lanes back to Read
     m_countRemain = 0;
     m_flush |= 1;
     m_idle = i64(kSampleRate) * 4;  // let reverb / echo tails ring out
@@ -1134,6 +1143,7 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
     const bool jump = running && m_expected.load() != pos;
     const bool anySolo = std::any_of(m_tracks.begin(), m_tracks.end(), [](const Track& t) { return t.solo; });
     float* tb = m_trackBuf.data();
+    automationTick(beat0, beat1, running);   // lanes of parameters: record or follow them; the four lanes of the fader below read what is left
 
     for (Track& t : m_tracks) {
         const bool onlyThis = m_only >= 0 && &t == &m_tracks[size_t(m_only)];
@@ -1238,11 +1248,16 @@ void Session::renderBlock(i64 pos, int frames, float* out, bool running) {
         // a fixed fader (nothing automated), automated volume / pan / sends. The pan law of an automated pan is not worked out with cos and
         // sin for every sample but by turning (cos, sin) by a fixed small angle per sample, in double precision (the result is the same
         // as the per-sample cos and sin to about 1e-12).
-        const bool volAuto = !t.volAuto.empty(), panAuto = !t.panAuto.empty(), sendAuto = !t.sendAAuto.empty() || !t.sendBAuto.empty();
-        const float g0 = autoValue(t.volAuto, beat0, t.volume), g1 = autoValue(t.volAuto, beat1, t.volume);
-        const float pn0 = autoValue(t.panAuto, beat0, t.pan), pn1 = autoValue(t.panAuto, beat1, t.pan);
-        const float sa0 = autoValue(t.sendAAuto, beat0, t.sendA), sa1 = autoValue(t.sendAAuto, beat1, t.sendA);
-        const float sb0 = autoValue(t.sendBAuto, beat0, t.sendB), sb1 = autoValue(t.sendBAuto, beat1, t.sendB);
+        static const std::vector<AutoPoint> kNoAuto;
+        const auto& vA = readsLane(t, 0) ? t.volAuto : kNoAuto;
+        const auto& pA = readsLane(t, 1) ? t.panAuto : kNoAuto;
+        const auto& aA = readsLane(t, 2) ? t.sendAAuto : kNoAuto;
+        const auto& bA = readsLane(t, 3) ? t.sendBAuto : kNoAuto;
+        const bool volAuto = !vA.empty(), panAuto = !pA.empty(), sendAuto = !aA.empty() || !bA.empty();
+        const float g0 = autoValue(vA, beat0, t.volume), g1 = autoValue(vA, beat1, t.volume);
+        const float pn0 = autoValue(pA, beat0, t.pan), pn1 = autoValue(pA, beat1, t.pan);
+        const float sa0 = autoValue(aA, beat0, t.sendA), sa1 = autoValue(aA, beat1, t.sendA);
+        const float sb0 = autoValue(bA, beat0, t.sendB), sb1 = autoValue(bA, beat1, t.sendB);
         const float ang0 = (pn0 + 1.f) * 0.25f * float(kPi), ang1 = (pn1 + 1.f) * 0.25f * float(kPi);
         float peakL = 0, peakR = 0;
         float* aux0 = m_auxBuf[0].data();

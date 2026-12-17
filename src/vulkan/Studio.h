@@ -117,7 +117,7 @@ public:
     DockTab dockTab() const { return m_dock; }
     int selectedRegion() const { return m_selRegion; }
     /// Automation lane: 0 volume, 1 pan, 2 send A, 3 send B, 4 project tempo.
-    void setAutomationParam(int p) { m_autoParam = std::clamp(p, 0, 4); }
+    void setAutomationParam(int p) { m_autoParam = std::clamp(p, 0, 64); }   // 0..3 fader lanes, 4 tempo, 5 and up: the parameter lanes of the track
     Rect autoLaneRect() const { return m_autoLane; }
     /// Every selected region as (track, region): the multi-selection, or just the primary one.
     std::vector<std::pair<int, int>> selectionList() const;
@@ -266,7 +266,7 @@ private:
     void openDialog(const std::string& title, std::vector<DlgField> fields, std::function<void(const std::vector<DlgField>&)> onOk, const std::string& okLabel = "OK");
     void drawDialog();
     void finishDialog(bool ok);
-    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack(); void dlgElasticQuantize(); void dlgAudioHitsToMidi(); void dlgTransposeProject(); void dlgBatchFades(); void dlgRemoveShortRegions();
+    void dlgQuantize(); void dlgScaleQuantize(); void dlgHumanize(); void dlgChordTrigger(); void dlgArpeggiator(); void dlgTranspose(); void dlgFlam(); void dlgChop(); void dlgRepeatRegion(); void dlgTransposeTrack(); void dlgElasticQuantize(); void dlgAddParamLane(); void dlgAudioHitsToMidi(); void dlgTransposeProject(); void dlgBatchFades(); void dlgRemoveShortRegions();
     void selectPlayingPieceAt(int t, double beat) {   // after a swipe: select the region that plays from this beat
         const auto sn = m_s.snapshot();
         if (t < 0 || t >= int(sn.size())) return;
@@ -384,7 +384,19 @@ private:
     // steps
     int m_stepVelDrag = -1;
     // automation
-    int m_autoParam = 0, m_autoDragPoint = -1;
+    int m_autoParam = 0, m_autoDragPoint = -1, m_autoCurve = 0;
+    std::set<std::string> m_touching;   // controls that are held at the moment (for Touch and Latch automation)
+    void trackTouch(const std::string& key, int track, int lane, bool held) {
+        const bool was = m_touching.count(key) > 0;
+        if (held && !was) { m_touching.insert(key); m_s.automationTouch(track, lane, true); }
+        else if (!held && was) { m_touching.erase(key); m_s.automationTouch(track, lane, false); }
+    }
+    int paramLaneOf(int track, int slot, const std::string& name) const {
+        if (track < 0 || track >= int(m_tracks.size())) return -1;
+        const auto& v = m_tracks[size_t(track)].paramLanes;
+        for (size_t i = 0; i < v.size(); ++i) if (v[i].slot == slot && v[i].param == name) return core::Session::kBuiltinLanes + int(i);
+        return -1;
+    }
     Rect m_autoLane;
     // typing, tap tempo
     bool m_typing = false;

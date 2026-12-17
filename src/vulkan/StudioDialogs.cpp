@@ -417,6 +417,27 @@ void Studio::dlgRemoveShortRegions() {
                    m_selRegion = -1;
                }, "Remove");
 }
+void Studio::dlgAddParamLane() {
+    if (m_selTrack < 0 || m_selTrack >= int(m_tracks.size())) return;
+    const int t = m_selTrack;
+    struct Entry { int slot; std::string name; };
+    std::vector<Entry> entries;
+    std::vector<std::string> labels;
+    const core::Track& tk = m_tracks[size_t(t)];
+    if (tk.instrument) {
+        const auto ps = std::static_pointer_cast<dsp::ParamSet>(tk.instrument);
+        for (const auto& p : ps->params) { entries.push_back({-1, p->name}); labels.push_back("Instrument > " + p->name); }
+    }
+    for (int i = 0; i < int(tk.inserts.size()); ++i)
+        for (const auto& p : tk.inserts[size_t(i)]->params) { entries.push_back({i, p->name}); labels.push_back("Insert " + std::to_string(i + 1) + ": " + tk.inserts[size_t(i)]->displayName() + " > " + p->name); }
+    if (entries.empty()) { message("This track has no instrument or effect with parameters."); return; }
+    openDialog("Add Parameter Lane", {DlgField::note("Automate a parameter of the instrument or of an effect of this track."), DlgField::choice("Parameter", labels, 0)},
+               [this, t, entries](const std::vector<DlgField>& v) {
+                   const Entry& e = entries[size_t(std::clamp(v[0].index, 0, int(entries.size()) - 1))];
+                   const int lane = m_s.addParamLane(t, e.slot, e.name);
+                   if (lane >= core::Session::kBuiltinLanes) { m_autoParam = 5 + (lane - core::Session::kBuiltinLanes); m_modelDirty = true; }
+               }, "Add");
+}
 void Studio::dlgElasticQuantize() {
     if (!hasAudioRegion()) { message("Select an audio region first."); return; }
     const int t = m_selTrack, r = m_selRegion;

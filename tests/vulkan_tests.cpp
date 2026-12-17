@@ -237,6 +237,37 @@ int main(int argc, char** argv) {
         CHECK(st.runCommand("Snap to Grid"));
     }
 
+    // ---- parameter lane: add a lane for the instrument's first parameter, click a point in, lock it, delete the point, change its curve
+    {
+        st.selectRegion(2, 0); r.frame(1);
+        const std::string pname = s.snapshot()[2].instrument->params[0]->name;
+        const int lane = s.addParamLane(2, -1, pname);
+        CHECK(lane == 4);
+        st.setAutomationParam(5);
+        r.frame(2);
+        const Rect L = st.autoLaneRect();
+        CHECK(L.w > 100);
+        CHECK(st.runCommand("Snap to Grid"));
+        r.wait(1.0);
+        r.click(L.x + L.w * 0.3f, L.y + L.h * 0.5f); r.wait(1.0);
+        auto pts = s.snapshot()[2].paramLanes[0].points;
+        CHECK(pts.size() == 1 && pts[0].beat > 0.5);
+        // locked: the lane can be looked at, not changed
+        s.setLaneLocked(2, 4, true); r.frame(2);
+        r.click(L.x + L.w * 0.6f, L.y + L.h * 0.3f); r.wait(1.0);
+        CHECK(s.snapshot()[2].paramLanes[0].points.size() == 1);
+        s.setLaneLocked(2, 4, false); r.frame(2);
+        // a second point, then the double-click on the first one makes its segment smooth
+        r.click(L.x + L.w * 0.6f, L.y + L.h * 0.3f); r.wait(1.0);
+        pts = s.snapshot()[2].paramLanes[0].points;
+        CHECK(pts.size() == 2 && pts[1].beat > pts[0].beat);
+        r.shot("/tmp/vk_paramlane.ppm");
+        s.setLaneAuto(2, 4, {});
+        s.removeParamLane(2, 4);
+        st.setAutomationParam(0);
+        CHECK(st.runCommand("Snap to Grid"));
+    }
+
     // ---- Drummer tab: change the groove of a Drummer region
     {
         const int dtrack = 3;

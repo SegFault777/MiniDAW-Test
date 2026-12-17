@@ -21,6 +21,7 @@ struct Param {
     std::string unit;                   ///< Display suffix such as "Hz" or "dB".
     std::vector<std::string> choices;   ///< Labels for stepped parameters.
     std::atomic<float> value;
+    std::atomic<bool> held{false};      ///< The control is held right now (a plug-in window began an edit): what Touch and Latch automation wait for.
 
     Param(std::string n, float lo, float hi, float d, std::string u = {})
         : name(std::move(n)), min(lo), max(hi), def(d), unit(std::move(u)), value(d) {}

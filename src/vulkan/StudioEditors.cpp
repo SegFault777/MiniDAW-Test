@@ -778,48 +778,91 @@ void Studio::drawAutomation(const Rect& r) {
     Gui& g = *m_g;
     DrawList& dl = *m_dl;
     const bool tempoLane = m_autoParam == 4;   // the project tempo curve (Logic Pro / Cubase tempo track)
-    if (!tempoLane && (m_selTrack < 0 || m_selTrack >= int(m_tracks.size()))) {
+    const bool haveTrack = m_selTrack >= 0 && m_selTrack < int(m_tracks.size());
+    if (!tempoLane && !haveTrack) {
         // the parameter menu is still needed to reach the tempo lane
         const Rect bar0{r.x, r.y, r.w, 34};
         dl.rect(bar0, bg2);
         dl.text(r.x + 12, r.y + 10, tr("Parameter"), textMute, small);
         int p0 = m_autoParam;
-        if (g.dropdown(id("auto-param"), {r.x + 80, r.y + 6, 130, 22}, p0, {"Volume", "Pan", "Send A (Reverb)", "Send B (Echo)", "Tempo (BPM)"})) m_autoParam = p0;
-        dl.textIn({r.x, r.y + 34, r.w, r.h - 34}, tr("Select a track to automate its volume, pan or sends."), textMute, normal, Align::Center);
+        if (g.dropdown(id("auto-param"), {r.x + 80, r.y + 6, 190, 22}, p0, {"Volume", "Pan", "Send A (Reverb)", "Send B (Echo)", "Tempo (BPM)"})) m_autoParam = p0;
+        dl.textIn({r.x, r.y + 34, r.w, r.h - 34}, tr("Select a track to automate its volume, pan, sends or the parameters of its instrument and effects."), textMute, normal, Align::Center);
         return;
     }
-    const core::Track* trk = tempoLane ? nullptr : &m_tracks[size_t(m_selTrack)];
+    const core::Track* trk = haveTrack ? &m_tracks[size_t(m_selTrack)] : nullptr;
+    const int nParamLanes = trk ? int(trk->paramLanes.size()) : 0;
+    if (m_autoParam > 4 + nParamLanes) m_autoParam = 0;            // the lane of another track that does not exist here
+    const bool paramLane = m_autoParam >= 5;
+    const int coreLane = tempoLane ? -1 : paramLane ? core::Session::kBuiltinLanes + (m_autoParam - 5) : m_autoParam;   // lane number for Session
     const core::AutoParam param = core::AutoParam(std::clamp(m_autoParam, 0, 3));
-    const std::pair<float, float> range = tempoLane ? std::pair<float, float>{20.f, 300.f} : core::autoRange(param);
-    const Rect bar{r.x, r.y, r.w, 34};
+    const std::pair<float, float> range = tempoLane ? std::pair<float, float>{20.f, 300.f} : m_s.laneRange(m_selTrack, coreLane);
+    const Rect bar{r.x, r.y, r.w, 62};
     dl.rect(bar, bg2);
     dl.hline(bar.x, bar.right(), bar.bottom() - 1, line);
+    // row 1: the lane, its mode, the curve of new points, the lock, Clear
+    std::vector<std::string> items = {"Volume", "Pan", "Send A (Reverb)", "Send B (Echo)", "Tempo (BPM)"};
+    if (haveTrack) for (int i = 0; i < nParamLanes; ++i) items.push_back(m_s.laneName(m_selTrack, core::Session::kBuiltinLanes + i));
+    if (haveTrack) items.push_back("+ Add Parameter...");
     int pi = m_autoParam;
-    dl.text(r.x + 12, r.y + 10, tr("Parameter"), textMute, small);
-    if (g.dropdown(id("auto-param"), {r.x + 80, r.y + 6, 130, 22}, pi, {"Volume", "Pan", "Send A (Reverb)", "Send B (Echo)", "Tempo (BPM)"})) m_autoParam = pi;
-    dl.text(r.x + 228, r.y + 10, tr(tempoLane ? "Click to add a tempo change - drag to move - double-click a point to ramp to the next - right-click to delete"
-                                              : "Click to add a point - drag to move - right-click to delete - the line is followed during playback"), textMute, small);
+    dl.text(r.x + 12, r.y + 10, tr("Lane"), textMute, small);
+    if (g.dropdown(id("auto-param"), {r.x + 48, r.y + 6, 260, 22}, pi, items)) {
+        if (haveTrack && pi == int(items.size()) - 1) dlgAddParamLane();
+        else m_autoParam = pi;
+    }
+    float bx = r.x + 322;
+    const core::Track* ltrk = trk;
+    if (!tempoLane && ltrk) {
+        core::AutoMode mode = coreLane < 4 ? ltrk->autoMode[coreLane] : ltrk->paramLanes[size_t(coreLane - 4)].mode;
+        bool locked = coreLane < 4 ? ltrk->autoLocked[coreLane] : ltrk->paramLanes[size_t(coreLane - 4)].locked;
+        int mi = int(mode);
+        dl.text(bx, r.y + 10, tr("Mode"), textMute, small);
+        if (g.dropdown(id("auto-mode"), {bx + 40, r.y + 6, 84, 22}, mi, {"Off", "Read", "Touch", "Latch", "Write"})) { m_s.setLaneMode(m_selTrack, coreLane, core::AutoMode(mi)); m_modelDirty = true; }
+        bx += 136;
+        dl.text(bx, r.y + 10, tr("Curve"), textMute, small);
+        if (g.dropdown(id("auto-curve"), {bx + 40, r.y + 6, 84, 22}, m_autoCurve, {"Linear", "Smooth", "Step"})) {}
+        bx += 136;
+        if (g.toggle(id("auto-lock"), {bx, r.y + 6, 62, 22}, "Lock", locked, rgb(0xe8, 0x9a, 0x3c))) { m_s.setLaneLocked(m_selTrack, coreLane, locked); m_modelDirty = true; }
+        bx += 70;
+        if (paramLane && g.button(id("auto-rmlane"), {bx, r.y + 6, 86, 22}, "Remove Lane")) {
+            if (m_s.removeParamLane(m_selTrack, coreLane)) { m_autoParam = 0; m_modelDirty = true; return; }
+            message("The lane is locked.");
+        }
+    }
+    if (g.button(id("auto-clear"), {r.right() - 100, r.y + 6, 88, 22}, "Clear Lane")) {
+        const auto tm0 = m_tempo ? m_tempo : m_s.tempoMap();
+        if (tempoLane) { m_s.checkpoint(); m_s.setTempoPoints({{0, tm0->bpmAt(0), false}}, false); }
+        else if (!m_s.setLaneAuto(m_selTrack, coreLane, {})) message("The lane is locked.");
+        m_modelDirty = true;
+        return;
+    }
+    // row 2: copy and paste between the locators / at the playhead, and the hint
+    if (!tempoLane) {
+        const double la = m_s.loopA(), lb = m_s.loopB();
+        if (g.button(id("auto-copy"), {r.x + 12, r.y + 34, 64, 22}, "Copy")) { if (!m_s.copyAutomation(m_selTrack, coreLane, la, lb)) message("Nothing to copy between the locators."); }
+        if (g.button(id("auto-cut"), {r.x + 80, r.y + 34, 64, 22}, "Cut")) { if (!m_s.cutAutomation(m_selTrack, coreLane, la, lb)) message("Nothing to cut (is the lane locked?)."); m_modelDirty = true; }
+        if (g.button(id("auto-paste"), {r.x + 148, r.y + 34, 64, 22}, "Paste")) { if (!m_s.pasteAutomation(m_selTrack, coreLane, m_s.positionBeats())) message("Copy something first (and unlock the lane)."); m_modelDirty = true; }
+        if (g.button(id("auto-delrange"), {r.x + 216, r.y + 34, 110, 22}, "Delete Range")) { m_s.deleteAutomationRange(m_selTrack, coreLane, la, lb); m_modelDirty = true; }
+        dl.text(r.x + 340, r.y + 38, tr("Copy / Cut / Delete use the range between the locators, Paste goes to the playhead. Click: add - drag: move - double-click: next curve - right-click: delete"), textMute, small);
+    } else {
+        dl.text(r.x + 12, r.y + 38, tr("Click to add a tempo change - drag to move - double-click a point to ramp to the next - right-click to delete"), textMute, small);
+    }
     const auto tm = m_tempo ? m_tempo : m_s.tempoMap();
+    const bool locked = !tempoLane && m_s.laneLocked(m_selTrack, coreLane);
     // pts: (beat, value); tempoRamp: the 'ramp' flag of each tempo point
     std::vector<core::AutoPoint> pts;
     std::vector<char> tempoRamp;
     if (tempoLane) for (const auto& tp : tm->tempoPoints()) { pts.push_back({tp.beat, float(tp.bpm)}); tempoRamp.push_back(tp.ramp ? 1 : 0); }
+    else if (paramLane) pts = trk->paramLanes[size_t(m_autoParam - 5)].points;
     else pts = trk->autoOf(param);
-    auto store = [&](const std::vector<core::AutoPoint>& np, const std::vector<char>& ramps) {
-        if (!tempoLane) { m_s.setAuto(m_selTrack, param, np); return; }
+    auto store = [&](const std::vector<core::AutoPoint>& np, const std::vector<char>& ramps, bool undoStep) {
+        if (!tempoLane) { m_s.setLaneAuto(m_selTrack, coreLane, np, undoStep); return; }
         std::vector<dsp::TempoPoint> out;
         for (size_t k = 0; k < np.size(); ++k) out.push_back({np[k].beat, double(np[k].value), k < ramps.size() && ramps[k] != 0});
         m_s.setTempoPoints(out, false);
     };
-    if (g.button(id("auto-clear"), {r.right() - 100, r.y + 6, 88, 22}, "Clear Lane")) {
-        m_s.checkpoint();
-        if (tempoLane) m_s.setTempoPoints({{0, tm->bpmAt(0), false}}, false); else m_s.setAuto(m_selTrack, param, {});
-        m_modelDirty = true;
-        return;
-    }
     const Rect lane{r.x + 40, bar.bottom() + 8, r.w - 54, r.h - bar.h - 28};
     m_autoLane = lane;
-    dl.rrect(lane, 6, rgb(0x14, 0x17, 0x1c));
+    dl.rrect(lane, 6, locked ? rgb(0x1a, 0x17, 0x14) : rgb(0x14, 0x17, 0x1c));
     dl.pushClip(lane);
     const double view = double(m_rLanes.w) / m_ppb;
     auto xOf = [&](double b) { return lane.x + float((b - m_scrollX) / view * lane.w); };
@@ -827,19 +870,30 @@ void Studio::drawAutomation(const Rect& r) {
     auto valOf = [&](float y) { return std::clamp(range.first + (lane.bottom() - 6 - y) / (lane.h - 12) * (range.second - range.first), range.first, range.second); };
     for (int i = 0; i <= 4; ++i) dl.hline(lane.x, lane.right(), lane.y + 6 + (lane.h - 12) * float(i) / 4.f, rgb(0x24, 0x28, 0x32));
     for (int bar_ = std::max(1, tm->barAt(m_scrollX)); xOf(tm->barStart(bar_)) < lane.right(); ++bar_) dl.vline(xOf(tm->barStart(bar_)), lane.y, lane.bottom(), rgb(0x2a, 0x2f, 0x3a));
-    const float base = trk ? trk->baseValue(param) : 0.f;
-    if (pts.empty()) dl.hline(lane.x, lane.right(), yOf(base), withAlpha(accent, 120));
+    const float base = tempoLane ? 0.f : m_s.laneValue(m_selTrack, coreLane);
+    // the locators: the range that Copy, Cut and Delete Range work on
+    if (!tempoLane) { const float x0 = std::max(lane.x, xOf(m_s.loopA())), x1 = std::min(lane.right(), xOf(m_s.loopB())); if (x1 > x0) dl.rect({x0, lane.y, x1 - x0, lane.h}, withAlpha(accent, 22)); }
+    const Color lineCol = locked ? rgb(0x9a, 0x8a, 0x6a) : accent;
+    if (pts.empty()) dl.hline(lane.x, lane.right(), yOf(base), withAlpha(lineCol, 120));
     else {
         std::vector<Vec2> poly;
         poly.push_back({lane.x, yOf(pts.front().value)});
+        auto segment = [&](size_t k) {   // the line from point k to point k + 1: straight, smooth or a step
+            if (k + 1 >= pts.size()) return;
+            const float x0 = xOf(pts[k].beat), x1 = xOf(pts[k + 1].beat), y0 = yOf(pts[k].value), y1 = yOf(pts[k + 1].value);
+            const int curve = tempoLane ? 0 : pts[k].curve;
+            if (curve == core::kCurveStep) { poly.push_back({x1, y0}); return; }
+            if (curve == core::kCurveSmooth) for (int q = 1; q < 12; ++q) { const float f = float(q) / 12.f, e = f * f * (3.f - 2.f * f); poly.push_back({x0 + (x1 - x0) * f, y0 + (y1 - y0) * e}); }
+        };
         for (size_t k = 0; k < pts.size(); ++k) {
             // a tempo curve is a staircase unless the previous point ramps to this one
             if (tempoLane && k > 0 && !tempoRamp[k - 1]) poly.push_back({xOf(pts[k].beat), yOf(pts[k - 1].value)});
+            if (!tempoLane && k > 0) segment(k - 1);
             poly.push_back({xOf(pts[k].beat), yOf(pts[k].value)});
         }
         poly.push_back({lane.right(), yOf(pts.back().value)});
-        dl.polyline(poly, 2.f, accent);
-        for (const auto& p : pts) { dl.circle(xOf(p.beat), yOf(p.value), 5, rgb(255, 255, 255)); dl.circle(xOf(p.beat), yOf(p.value), 3.5f, accent); }
+        dl.polyline(poly, 2.f, lineCol);
+        for (const auto& p : pts) { dl.circle(xOf(p.beat), yOf(p.value), 5, rgb(255, 255, 255)); dl.circle(xOf(p.beat), yOf(p.value), 3.5f, lineCol); }
     }
     if (tempoLane) for (size_t k = 0; k < pts.size(); ++k) {   // the value next to each point
         char buf[16]; std::snprintf(buf, sizeof buf, "%.1f", pts[k].value);
@@ -848,31 +902,40 @@ void Studio::drawAutomation(const Rect& r) {
     const float px = xOf(m_s.positionBeats());
     if (px >= lane.x && px <= lane.right()) dl.vline(px, lane.y, lane.bottom(), withAlpha(playhead, 200));
     dl.popClip();
-    // interaction
+    // interaction (a locked lane can be looked at, not changed)
     const Interact it = g.interact(id("auto-lane"), lane);
     auto beatAt = [&](float x) { return snapBeat(m_scrollX + double(x - lane.x) / lane.w * view); };
     auto valueAt = [&](float y) { const float v = valOf(y); return tempoLane ? std::round(v * 10.f) / 10.f : v; };
     int hit = -1;
     for (size_t i = 0; i < pts.size(); ++i) if (std::fabs(xOf(pts[i].beat) - g.mouseX()) < 8 && std::fabs(yOf(pts[i].value) - g.mouseY()) < 8) hit = int(i);
-    if (it.hovered) g.setCursor(hit >= 0 ? Cursor::Move : Cursor::Pencil);
+    if (it.hovered) g.setCursor(locked ? Cursor::Arrow : hit >= 0 ? Cursor::Move : Cursor::Pencil);
+    if (locked) { if (it.pressed) message("The lane is locked."); return; }
     if (it.rightClicked && hit >= 0) {
         if (!(tempoLane && (hit == 0 || pts.size() < 2))) {   // the first tempo point always stays
             m_s.checkpoint();
             pts.erase(pts.begin() + hit);
             if (tempoLane) tempoRamp.erase(tempoRamp.begin() + hit);
-            store(pts, tempoRamp);
+            store(pts, tempoRamp, false);
             m_modelDirty = true;
         }
-    } else if (it.doubleClicked && tempoLane && hit >= 0 && size_t(hit) + 1 < pts.size()) {
-        m_s.checkpoint();
-        tempoRamp[size_t(hit)] = tempoRamp[size_t(hit)] ? 0 : 1;
-        store(pts, tempoRamp);
-        m_modelDirty = true;
+    } else if (it.doubleClicked && hit >= 0) {
+        if (tempoLane) {
+            if (size_t(hit) + 1 < pts.size()) {
+                m_s.checkpoint();
+                tempoRamp[size_t(hit)] = tempoRamp[size_t(hit)] ? 0 : 1;
+                store(pts, tempoRamp, false);
+                m_modelDirty = true;
+            }
+        } else {   // linear -> smooth -> step -> linear
+            pts[size_t(hit)].curve = std::uint8_t((pts[size_t(hit)].curve + 1) % 3);
+            store(pts, tempoRamp, true);
+            m_modelDirty = true;
+        }
         m_autoDragPoint = -1;
     } else if (it.pressed) {
         if (hit >= 0) { m_autoDragPoint = hit; m_s.checkpoint(); }
         else {
-            core::AutoPoint np{std::max(0.0, beatAt(g.mouseX())), valueAt(g.mouseY())};
+            core::AutoPoint np{std::max(0.0, beatAt(g.mouseX())), valueAt(g.mouseY()), std::uint8_t(tempoLane ? 0 : m_autoCurve)};
             if (tempoLane) {   // never two tempo points at the same place
                 bool clash = false;
                 for (const auto& p : pts) if (std::fabs(p.beat - np.beat) < 1e-6) clash = true;
@@ -885,7 +948,7 @@ void Studio::drawAutomation(const Rect& r) {
             pts.clear(); tempoRamp.clear();
             for (const auto& q : tmp) { pts.push_back(q.first); tempoRamp.push_back(q.second); }
             m_s.checkpoint();
-            store(pts, tempoRamp);
+            store(pts, tempoRamp, false);
             for (size_t i = 0; i < pts.size(); ++i) if (pts[i].beat == np.beat && pts[i].value == np.value) m_autoDragPoint = int(i);
             m_modelDirty = true;
         }
@@ -900,14 +963,16 @@ void Studio::drawAutomation(const Rect& r) {
                 if (k + 1 < pts.size()) b = std::min(b, pts[k + 1].beat - 0.05);
             }
         }
-        pts[size_t(m_autoDragPoint)] = {b, valueAt(g.mouseY())};
-        store(pts, tempoRamp);
+        const std::uint8_t keep = pts[size_t(m_autoDragPoint)].curve;
+        pts[size_t(m_autoDragPoint)] = {b, valueAt(g.mouseY()), keep};
+        store(pts, tempoRamp, false);
         m_modelDirty = true;
     }
     if (it.released) m_autoDragPoint = -1;
 }
 
 // ------------------------------------------------------------------------------------------------------------ Drummer
+
 
 namespace {
 const char* drumName(int pitch) {

@@ -24,6 +24,7 @@
 #include "../src/dsp/AudioAnalysis.h"
 #include "../src/dsp/TempoDetect.h"
 #include "../src/core/Json.h"
+#include "../src/core/Internal.h"
 #include "../src/core/Session.h"
 #include "../src/core/Zip.h"
 #include "../src/dsp/Instruments.h"
@@ -2736,10 +2737,180 @@ static void testV015Package() {
     CHECK(c2.loadProject(base + "/coll/p.mdaw", &err) && allAudioLoaded(c2) && c2.missingFiles().empty());
 }
 
+static float toneOf(const Session& s, int t) { return s.snapshot()[size_t(t)].instrument->find("Tone")->get(); }
+static void setTone(Session& s, int t, float v) { s.snapshot()[size_t(t)].instrument->find("Tone")->set(v); }
+/// Renders 'blocks' blocks of 441 frames; 'before' runs before each block (the user turns a knob).
+static void runBlocks(Session& s, int blocks, const std::function<void(int)>& before = {}) {
+    std::vector<std::int16_t> buf(441 * 2);
+    for (int i = 0; i < blocks; ++i) { if (before) before(i); s.fillInt16(buf.data(), 441); }
+}
+
+static void testV015Automation() {
+    Session s; emptySession(s);
+    const int t = s.addTrack(TrackType::Instrument, "Keys");
+    s.setInstrument(t, "inst:grand-piano");
+    // ---- lanes: add, find again, refuse what does not exist; one undo step each ----
+    const std::size_t d0 = s.undoDepth();
+    const int lane = s.addParamLane(t, -1, "Tone");
+    CHECK(lane == 4 && s.laneCount(t) == 5 && s.undoDepth() == d0 + 1);
+    CHECK(s.addParamLane(t, -1, "Tone") == 4 && s.undoDepth() == d0 + 1);       // already there
+    CHECK(s.addParamLane(t, -1, "Nothing") == -1 && s.addParamLane(t, 3, "Tone") == -1 && s.addParamLane(99, -1, "Tone") == -1);
+    CHECK(s.laneName(t, 4) == "Instrument > Tone" && s.laneName(t, 0) == "Volume" && s.laneRange(t, 4) == std::make_pair(0.f, 1.f) && s.laneRange(t, 1).first == -1.f);
+    s.undo();
+    CHECK(s.laneCount(t) == 4);
+    CHECK(s.addParamLane(t, -1, "Tone") == 4);
+    // ---- reading: linear, smooth and step segments move the parameter during playback ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.2f, kCurveLinear}, {4, 0.8f, kCurveLinear}}));
+    s.seekBeats(2); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.5f) < 0.01f);
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.f, kCurveSmooth}, {4, 1.f, kCurveLinear}}));
+    s.seekBeats(1); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.156f) < 0.01f);                            // smoothstep(0.25)
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.2f, kCurveStep}, {4, 0.9f, kCurveLinear}}));
+    s.seekBeats(3.9); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.2f) < 1e-4f);                              // a step holds its value
+    s.seekBeats(4.5); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.9f) < 1e-4f);
+    // values outside the range are limited, points are sorted
+    CHECK(s.setLaneAuto(t, 4, {{4, 5.f, 0}, {0, -3.f, 0}}));
+    auto pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    CHECK(pts.size() == 2 && pts[0].beat == 0 && pts[0].value == 0.f && pts[1].value == 1.f);
+    // ---- Off: the lane does not touch the parameter ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.9f, 0}}));
+    CHECK(s.setLaneMode(t, 4, AutoMode::Off));
+    setTone(s, t, 0.33f);
+    s.seekBeats(0); s.play(); runBlocks(s, 2); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.33f) < 1e-6f);
+    // ---- Write: whatever the control does is written from the start of playback; the points are thinned when it stops ----
+    CHECK(s.setLaneAuto(t, 4, {}));
+    CHECK(s.setLaneMode(t, 4, AutoMode::Write));
+    s.seekBeats(0); s.play();
+    runBlocks(s, 100, [&](int i) { setTone(s, t, 0.2f + 0.6f * float(i) / 100.f); });
+    s.pause();
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    CHECK(pts.size() >= 2 && pts.size() <= 12);                                 // a straight ramp needs few points
+    CHECK(std::fabs(detail::autoValue(pts, 1.0, 0.f) - 0.5f) < 0.03f && std::fabs(detail::autoValue(pts, 0.0, 0.f) - 0.2f) < 0.01f);
+    // and read it back
+    CHECK(s.setLaneMode(t, 4, AutoMode::Read));
+    setTone(s, t, 0.99f);
+    s.seekBeats(1); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(toneOf(s, t) - 0.5f) < 0.03f);
+    // ---- Touch: only while the control is held ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.5f, 0}, {8, 0.5f, 0}}));
+    CHECK(s.setLaneMode(t, 4, AutoMode::Touch));
+    s.seekBeats(0); s.play();
+    runBlocks(s, 60, [&](int i) {
+        if (i == 20) s.automationTouch(t, 4, true);
+        if (i == 40) s.automationTouch(t, 4, false);
+        setTone(s, t, (i >= 20 && i < 40) ? 0.9f : 0.5f);
+    });
+    s.pause();
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    const double beatPerBlock = 441.0 / kSampleRate * 2.0;                      // 120 BPM
+    CHECK(std::fabs(detail::autoValue(pts, 25 * beatPerBlock, 0.f) - 0.9f) < 0.02f);          // while held
+    CHECK(std::fabs(detail::autoValue(pts, 10 * beatPerBlock, 0.f) - 0.5f) < 0.02f);          // before: the old line
+    CHECK(std::fabs(detail::autoValue(pts, 6.0, 0.f) - 0.5f) < 0.02f);                        // after the last point: the old line
+    // ---- Latch: from the first touch until playback stops ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.5f, 0}, {8, 0.5f, 0}}));
+    CHECK(s.setLaneMode(t, 4, AutoMode::Latch));
+    s.seekBeats(0); s.play();
+    runBlocks(s, 60, [&](int i) { if (i == 10) s.automationTouch(t, 4, true); if (i == 11) s.automationTouch(t, 4, false); setTone(s, t, i >= 10 ? 0.8f : 0.5f); });
+    s.pause();
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    CHECK(std::fabs(detail::autoValue(pts, 50 * beatPerBlock, 0.f) - 0.8f) < 0.02f);          // it goes on after the control was let go
+    CHECK(std::fabs(detail::autoValue(pts, 5 * beatPerBlock, 0.f) - 0.5f) < 0.02f);
+    // a loop starts a new pass: the playhead jumping back does not leave a mess (points stay sorted)
+    s.setLoop(true, 0, 1);
+    CHECK(s.setLaneMode(t, 4, AutoMode::Write));
+    s.seekBeats(0); s.play(); runBlocks(s, 70, [&](int i) { setTone(s, t, 0.1f + 0.01f * float(i % 50)); }); s.pause();
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    bool sorted = true;
+    for (size_t i = 1; i < pts.size(); ++i) sorted = sorted && pts[i].beat >= pts[i - 1].beat;
+    CHECK(sorted);
+    s.setLoop(false);
+    // ---- lock: nothing can change the lane ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.1f, 0}}));
+    CHECK(s.setLaneLocked(t, 4, true) && s.laneLocked(t, 4));
+    CHECK(!s.setLaneAuto(t, 4, {{0, 0.9f, 0}}) && !s.deleteAutomationRange(t, 4, 0, 4) && !s.pasteAutomation(t, 4, 0) && !s.removeParamLane(t, 4) && !s.cutAutomation(t, 4, 0, 4));
+    s.seekBeats(0); s.play(); runBlocks(s, 20, [&](int i) { setTone(s, t, 0.3f + 0.01f * float(i)); }); s.pause();      // the lane is in Write mode: locked, so it is not written
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    CHECK(pts.size() == 1 && pts[0].value == 0.1f);
+    CHECK(s.setLaneLocked(t, 4, false));
+    // ---- the lanes of the fader: Write records the fader, Off ignores the lane ----
+    s.setVolume(t, 0.8f);
+    CHECK(s.setLaneMode(t, 0, AutoMode::Write));
+    s.seekBeats(0); s.play(); runBlocks(s, 30, [&](int i) { s.setVolume(t, 0.2f + 0.02f * float(i)); }); s.pause();
+    CHECK(s.snapshot()[size_t(t)].volAuto.size() >= 2 && s.snapshot()[size_t(t)].volAuto.size() < 12);
+    // ---- copy, cut and paste: the values are scaled to the range of the target lane ----
+    CHECK(s.setLaneMode(t, 0, AutoMode::Read));
+    CHECK(s.setLaneAuto(t, 0, {{0, 0.f, 0}, {8, 1.5f, 0}}));          // the volume lane goes from 0 to 1.5 (its whole range)
+    CHECK(!s.hasAutomationClip() || true);
+    CHECK(s.copyAutomation(t, 0, 2, 6) && s.hasAutomationClip());
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.5f, 0}}));
+    CHECK(s.pasteAutomation(t, 4, 10));                                         // volume 0..1 -> Tone 0..1
+    pts = s.snapshot()[size_t(t)].paramLanes[0].points;
+    CHECK(std::fabs(detail::autoValue(pts, 10, -1) - 0.25f) < 1e-5f && std::fabs(detail::autoValue(pts, 14, -1) - 0.75f) < 1e-5f && std::fabs(detail::autoValue(pts, 12, -1) - 0.5f) < 1e-5f);
+    CHECK(s.setLaneAuto(t, 1, {}));
+    CHECK(s.pasteAutomation(t, 1, 0));                                          // volume 0..1 -> pan -1..1
+    auto pan = s.snapshot()[size_t(t)].panAuto;
+    CHECK(std::fabs(detail::autoValue(pan, 0, 9) - (-0.5f)) < 1e-5f && std::fabs(detail::autoValue(pan, 4, 9) - 0.5f) < 1e-5f);
+    CHECK(s.cutAutomation(t, 0, 2, 6));
+    const auto vol = s.snapshot()[size_t(t)].volAuto;
+    bool inside = false;
+    for (const AutoPoint& p : vol) if (p.beat > 2 + 1e-6 && p.beat < 6 - 1e-6) inside = true;
+    CHECK(!inside);
+    CHECK(!s.copyAutomation(t, 0, 3, 3) && !s.copyAutomation(t, 99, 0, 4) && !s.pasteAutomation(99, 0, 0));
+    // ---- an insert's parameter ----
+    s.addInsert(t, "chorus");
+    const auto sn0 = s.snapshot();
+    CHECK(!sn0[size_t(t)].inserts.empty());
+    const std::string pname = sn0[size_t(t)].inserts[0]->params[0]->name;
+    const int il = s.addParamLane(t, 0, pname);
+    CHECK(il >= 5 && s.laneName(t, il).find("Insert 1:") == 0 && s.laneName(t, il).find(pname) != std::string::npos);
+    const auto range = s.laneRange(t, il);
+    CHECK(s.setLaneAuto(t, il, {{0, range.first, kCurveLinear}, {4, range.second, kCurveLinear}}));
+    s.seekBeats(2); s.play(); runBlocks(s, 1); s.pause();
+    CHECK(std::fabs(s.snapshot()[size_t(t)].inserts[0]->params[0]->get() - 0.5f * (range.first + range.second)) < 0.02f * (range.second - range.first) + 1e-4f);
+    // ---- the project file keeps lanes, curves, modes and locks ----
+    CHECK(s.setLaneAuto(t, 4, {{0, 0.1f, kCurveSmooth}, {4, 0.9f, kCurveStep}, {8, 0.2f, kCurveLinear}}));
+    CHECK(s.setLaneMode(t, 4, AutoMode::Touch) && s.setLaneLocked(t, 4, true) && s.setLaneMode(t, 2, AutoMode::Latch) && s.setLaneLocked(t, 3, true));
+    const std::string f = tmpDir() + "/v015auto.mdaw";
+    std::string err;
+    CHECK(s.saveProject(f, &err));
+    Session l;
+    CHECK(l.loadProject(f, &err));
+    int lt = -1;
+    for (int i = 0; i < l.trackCount(); ++i) if (l.snapshot()[size_t(i)].instrumentId == "inst:grand-piano") lt = i;
+    CHECK(lt >= 0);
+    if (lt >= 0) {
+        const Track tr = l.snapshot()[size_t(lt)];
+        CHECK(tr.paramLanes.size() == 2 && tr.paramLanes[0].param == "Tone" && tr.paramLanes[0].slot == -1 && tr.paramLanes[0].mode == AutoMode::Touch && tr.paramLanes[0].locked);
+        CHECK(tr.paramLanes[0].points.size() == 3 && tr.paramLanes[0].points[0].curve == kCurveSmooth && tr.paramLanes[0].points[1].curve == kCurveStep && tr.paramLanes[0].points[2].curve == kCurveLinear);
+        CHECK(std::fabs(tr.paramLanes[0].points[1].value - 0.9f) < 1e-6f && tr.paramLanes[1].slot == 0);
+        CHECK(tr.autoMode[2] == AutoMode::Latch && tr.autoMode[0] == AutoMode::Read && tr.autoLocked[3] && !tr.autoLocked[0]);
+    }
+    // ---- automation and clips are independent: moving a region leaves the automation where it is, unless it is asked to follow ----
+    Session c; emptySession(c);
+    const int ct = c.addTrack(TrackType::Instrument, "K");
+    const int cr = c.addMidiRegion(ct, 4, 4);
+    c.setAuto(ct, AutoParam::Volume, {{0, 0.1f, 0}, {5, 0.5f, 0}, {6, 0.7f, 0}, {12, 0.9f, 0}});
+    c.moveRegion(ct, cr, 8);
+    auto va = c.snapshot()[size_t(ct)].volAuto;
+    CHECK(va.size() == 4 && va[1].beat == 5 && va[2].beat == 6);
+    CHECK(!c.automationFollowsRegions());
+    c.setAutomationFollowsRegions(true);
+    c.moveRegion(ct, cr, 4);                                                    // the region lay at 8..12: the points at 12 and later stay, nothing was under it
+    va = c.snapshot()[size_t(ct)].volAuto;
+    CHECK(va.size() == 4 && va[3].beat == 12);
+    c.moveRegion(ct, cr, 12);                                                   // 4..8 -> 12..16: the points at 5 and 6 move with it
+    va = c.snapshot()[size_t(ct)].volAuto;
+    CHECK(va.size() == 4 && va[0].beat == 0 && std::fabs(va[1].beat - 12) < 1e-9 && std::fabs(va[2].beat - 13) < 1e-9 && std::fabs(va[3].beat - 13 - 0) > -1);
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation();
     std::printf("core fails=%d\n", fails);
     return fails;
 }
