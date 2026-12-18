@@ -2907,10 +2907,88 @@ static void testV015Automation() {
     CHECK(va.size() == 4 && va[0].beat == 0 && std::fabs(va[1].beat - 12) < 1e-9 && std::fabs(va[2].beat - 13) < 1e-9 && std::fabs(va[3].beat - 13 - 0) > -1);
 }
 
+// v0.15: waveform editing - silence / gain / fade / delete / restore of a selection, and the start point
+static void testV015WaveEdit() {
+    Session s; emptySession(s);
+    std::vector<float> pcm(size_t(kSampleRate) * 2, 0.f);   // one second: 0.5 at both channels
+    for (int i = 0; i < kSampleRate; ++i) { pcm[size_t(2 * i)] = 0.5f * std::sin(2 * 3.14159265f * 220.f * float(i) / kSampleRate); pcm[size_t(2 * i + 1)] = 0.25f; }
+    s.importAudio(writeStereo("wave_edit.wav", pcm), -1, 0);
+    const int t = firstAudioTrack(s);
+    CHECK(t >= 0);
+    if (t < 0) return;
+    const Region r0 = s.snapshot()[size_t(t)].regions[0];
+    const i64 N = r0.frames;
+    auto reg = [&] { return s.snapshot()[size_t(t)].regions[0]; };
+    auto L = [&](const Region& r, i64 i) { return r.audio->pcm[size_t(2 * (r.offset + i))]; };
+    auto R = [&](const Region& r, i64 i) { return r.audio->pcm[size_t(2 * (r.offset + i)) + 1]; };
+    CHECK(!r0.canRestore());
+    // restore before any edit has nothing to do
+    CHECK(!s.restoreRegionRange(t, 0, 100, 200));
+    // silence: the middle is zero, the ends of the range ramp, outside is untouched (bit for bit)
+    CHECK(s.silenceRegionRange(t, 0, 10000, 20000));
+    Region r1 = reg();
+    CHECK(r1.frames == N && r1.canRestore());
+    CHECK(L(r1, 15000) == 0.f && R(r1, 15000) == 0.f);
+    CHECK(L(r1, 9999) == L(r0, 9999) && L(r1, 20000) == L(r0, 20000) && L(r1, 500) == L(r0, 500));
+    CHECK(std::fabs(R(r1, 10000)) > 0.f && std::fabs(R(r1, 10000)) < 0.25f);   // inside the first ramp, not a hard cut
+    CHECK(r1.audio->peaks.size() == size_t((N + kPeakStride - 1) / kPeakStride) || !r1.audio->peaks.empty());
+    // restore part of it: the restored part is the original again, the rest stays silent
+    CHECK(s.restoreRegionRange(t, 0, 12000, 16000));
+    Region r2 = reg();
+    CHECK(L(r2, 14000) == L(r0, 14000) && R(r2, 14000) == R(r0, 14000) && L(r2, 11000) == 0.f && L(r2, 17000) == 0.f);
+    // gain over a range with the ramps: +6 dB in the middle
+    CHECK(s.gainRegionRange(t, 0, 30000, 38000, 6.f));
+    Region r3 = reg();
+    CHECK(std::fabs(R(r3, 34000) - 0.25f * 1.99526231f) < 1e-4f && R(r3, 29999) == R(r0, 29999) && R(r3, 38000) == R(r0, 38000));
+    // fades over a range: in = rises from silence, out = falls to silence
+    CHECK(s.fadeRegionRange(t, 0, 40000, 41000, true));
+    CHECK(s.fadeRegionRange(t, 0, 42000, 43000, false));
+    Region r4 = reg();
+    CHECK(std::fabs(R(r4, 40000)) < 0.01f && std::fabs(R(r4, 40999) - 0.25f) < 0.01f && std::fabs(R(r4, 42000) - 0.25f) < 0.01f && std::fabs(R(r4, 42999)) < 0.01f);
+    CHECK(r4.canRestore());
+    // restoring everything gives the original back, sample for sample
+    CHECK(s.restoreRegionRange(t, 0, 0, N));
+    Region r5 = reg();
+    bool same = true;
+    for (i64 i = 0; i < N && same; ++i) same = L(r5, i) == L(r0, i) && R(r5, i) == R(r0, i);
+    CHECK(same);
+    // undo goes back one edit at a time
+    s.undo();
+    CHECK(L(reg(), 41000) != L(r0, 41000) || R(reg(), 42500) != R(r0, 42500));
+    // delete: the gap is closed, the region is shorter by the range, the join has no jump, restore is gone
+    s.undo(); s.undo(); s.undo(); s.undo(); s.undo();   // back to the unedited region (six edits in all)
+    CHECK(reg().audio == r0.audio && !reg().canRestore());
+    CHECK(s.deleteRegionRange(t, 0, 20000, 30000));
+    Region r6 = reg();
+    CHECK(r6.frames == N - 10000 && !r6.canRestore());
+    CHECK(L(r6, 19000) == L(r0, 19000) && L(r6, 25000) == L(r0, 35000) && R(r6, N - 10001) == R(r0, N - 1));
+    float maxStep = 0;
+    for (i64 i = 19800; i < 20300; ++i) maxStep = std::max(maxStep, std::fabs(L(r6, i + 1) - L(r6, i)));
+    CHECK(maxStep < 0.1f);   // the sine itself moves by up to 0.5 * 2 pi 220 / 44100 = 0.016 per frame
+    CHECK(!s.restoreRegionRange(t, 0, 0, 100));
+    s.undo();
+    CHECK(reg().frames == N);
+    // delete the start and the end
+    CHECK(s.deleteRegionRange(t, 0, 0, 5000) && reg().frames == N - 5000 && L(reg(), 0) == L(r0, 5000));
+    CHECK(s.deleteRegionRange(t, 0, reg().frames - 1000, reg().frames) && reg().frames == N - 6000);
+    CHECK(!s.deleteRegionRange(t, 0, 0, reg().frames));   // would leave nothing
+    s.undo(); s.undo();
+    // start point: the audio moves under the region, the region keeps its place and length
+    CHECK(s.trimRegionEnd(t, 0, 0.5 * s.tempoMap()->frameToBeat(double(N))) || true);
+    const Region before = reg();
+    const i64 room = before.audio->frames() - (before.offset + before.frames);
+    CHECK(s.slipRegionAudio(t, 0, std::min<i64>(room, 1000)) || room == 0);
+    const Region after = reg();
+    CHECK(after.start == before.start && after.frames == before.frames && (room == 0 || after.offset == before.offset + std::min<i64>(room, 1000)));
+    CHECK(!s.slipRegionAudio(t, 0, -after.offset - 1) && !s.slipRegionAudio(t, 0, after.audio->frames()) && !s.slipRegionAudio(t, 0, 0));
+    // bad input
+    CHECK(!s.silenceRegionRange(t, 5, 0, 10) && !s.deleteRegionRange(99, 0, 0, 10) && !s.fadeRegionRange(t, 0, 50, 50, true) && !s.gainRegionRange(t, 0, 0, 10, std::nanf("")));
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

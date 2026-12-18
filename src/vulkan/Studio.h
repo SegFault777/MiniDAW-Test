@@ -138,6 +138,7 @@ public:
     Rect arrangementRect() const { return m_rArr; }
     Rect dockRect() const { return m_rDock; }
     double audioEditorZoom() const { return m_aeZoom; }
+    bool audioEditorSelection(core::i64& a, core::i64& b) const { a = m_aeSelA; b = m_aeSelB; return m_aeSelA >= 0 && m_aeSelB > m_aeSelA; }
     Rect audioEditorWave() const { return m_aeWave; }   // the waveform area of the audio editor (empty when it is not shown)
     int fullSnapshotCount() const { return m_fullSnapshots; }
     /// The layout the user arranged (panels, sizes, zoom, snap...): saved between sessions through Host::storeSettings.
@@ -306,6 +307,10 @@ private:
     double m_aeZoom = 1, m_aeScroll = 0;   // the audio editor shows 1 / m_aeZoom of the region, starting at m_aeScroll (0..1)
     int m_aeKey = -1;
     double m_aeFade = 0;   // the fade (frames) that an audio editor handle drag is changing
+    core::i64 m_aeSelA = -1, m_aeSelB = -1;   // the selection in the audio editor, frames from the start of the region (none: -1)
+    core::i64 m_aeAnchor = 0;                 // where a drag in the waveform began
+    bool m_aeDragged = false;
+    double m_aeGainDb = 0;                    // the gain (dB) that a drag of the gain handle is changing
     Rect m_rOverview, m_rMenu, m_rTransport, m_rStatus, m_rBrowser, m_rInspector, m_rDock, m_rArr, m_rRuler, m_rHeaders, m_rLanes, m_rBody;
     float m_browserW = 240, m_inspectorW = 264, m_dockH = 360, m_headerW = 216, m_trackH = 72;
     bool m_showBrowser = true, m_showInspector = true, m_showDock = true;

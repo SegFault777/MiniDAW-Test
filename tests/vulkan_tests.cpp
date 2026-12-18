@@ -1062,6 +1062,41 @@ int main(int argc, char** argv) {
             CHECK(sa.snapshot()[0].regions[0].offset == t0.offset && sa.snapshot()[0].regions[0].frames == t0.frames);
             ra.frame(2);
         }
+        // selection: a drag in the waveform selects a part; the buttons under the waveform and the Delete key edit it
+        {
+            const core::Region q0 = sa.snapshot()[0].regions[0];
+            const std::size_t depth0 = sa.undoDepth();
+            const float wy = w.y + 60, by = w.bottom() + 15;
+            auto dragSel = [&](float fa, float fb) {
+                ra.move(w.x + w.w * fa, wy); ra.frame(1); ra.down(w.x + w.w * fa, wy);
+                for (int i = 1; i <= 6; ++i) { ra.move(w.x + w.w * (fa + (fb - fa) * float(i) / 6.f), wy); ra.frame(1); }
+                ra.up(w.x + w.w * fb, wy); ra.frame(2);
+            };
+            dragSel(0.2f, 0.4f);
+            core::i64 sa_ = 0, sb_ = 0;
+            CHECK(sta.audioEditorSelection(sa_, sb_) && std::fabs(double(sa_) / double(q0.frames) - 0.2) < 0.02 && std::fabs(double(sb_) / double(q0.frames) - 0.4) < 0.02);
+            ra.shot("/tmp/vk_audioedit_select.ppm");
+            const std::size_t mid = std::size_t((q0.offset + core::i64(double(q0.frames) * 0.3)) * 2);
+            ra.click(w.x + 94, by); ra.frame(2);                                              // Silence
+            const core::Region q1 = sa.snapshot()[0].regions[0];
+            CHECK(q1.frames == q0.frames && q1.audio->pcm[std::size_t((q1.offset + core::i64(double(q1.frames) * 0.3)) * 2)] == 0.f && q1.canRestore());
+            CHECK(!sta.audioEditorSelection(sa_, sb_) && sa.undoDepth() == depth0 + 1);
+            ra.shot("/tmp/vk_audioedit_silence.ppm");
+            dragSel(0.25f, 0.3f);
+            ra.click(w.x + 410, by); ra.frame(2);                                             // Restore
+            const core::Region q2 = sa.snapshot()[0].regions[0];
+            const std::size_t at = std::size_t((q2.offset + core::i64(double(q2.frames) * 0.275)) * 2);
+            CHECK(q2.audio->pcm[at] == q0.audio->pcm[std::size_t((q0.offset + core::i64(double(q0.frames) * 0.275)) * 2)]);
+            CHECK(q2.audio->pcm[std::size_t((q2.offset + core::i64(double(q2.frames) * 0.35)) * 2)] == 0.f);   // outside the restored part: still silent
+            dragSel(0.1f, 0.2f);
+            ra.key(vkui::KeyDelete); ra.frame(2);                                             // the Delete key cuts the selection out
+            const core::Region q3 = sa.snapshot()[0].regions[0];
+            CHECK(q3.frames < q0.frames && std::fabs(double(q0.frames - q3.frames) / double(q0.frames) - 0.1) < 0.02);
+            ra.shot("/tmp/vk_audioedit_delete.ppm");
+            while (sa.undoDepth() > depth0) sa.undo();
+            CHECK(sa.snapshot()[0].regions[0].frames == q0.frames && sa.snapshot()[0].regions[0].audio == q0.audio);
+            (void)mid;
+        }
         // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
         CHECK(sta.audioEditorZoom() == 1.0);
         ra.click(w.right() + 16 - 392 + 12, w.y - 56 + 16); ra.frame(3);

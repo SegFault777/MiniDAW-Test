@@ -67,6 +67,11 @@ struct Region {
     float gainDb = 0;                        // region gain (v0.5)
     i64 fadeIn = 0, fadeOut = 0;             // fade lengths in frames of the played audio (v0.5)
     double flexBpm = 0;                      // project tempo that 'audio' was stretched for
+    // Waveform editing (v0.15): the audio as it was before the first range edit, so that a part of it can be restored. Frame f of 'audio' is
+    // frame f + origDelta of 'orig'. Only valid while 'audio' is 'origFor' (any other change of the audio drops the link). Not saved.
+    std::shared_ptr<const AudioData> orig, origFor;
+    i64 origDelta = 0;
+    bool canRestore() const { return orig && origFor && origFor == audio; }
     bool flexed() const { return follow || std::abs(semitones) > 0.01; }
 };
 

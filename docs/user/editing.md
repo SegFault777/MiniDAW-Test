@@ -55,6 +55,8 @@ Strip Silence cannot be used on audio that has been stretched or transposed (Fol
 
 The **gain** and the **fade in / out** of an audio region are set in the inspector (sliders) or, in the Vulkan version, by dragging the fade handles in the [audio editor](vulkan-interface.md).
 
+**Editing a part of the waveform (Vulkan version, Editor tab).** Drag in the waveform to select a part; the buttons under it work on the selection: **Delete** (closes the gap, the region gets shorter), **Silence**, **Fade In**, **Fade Out**, **-3 dB**, **+3 dB** and **Restore** (the original audio again, only after silence, gain or fade edits and only until the project is closed). While the mouse is over the editor, the Delete key cuts the selection instead of deleting the region. The square handle at the right sets the region gain, **Start -** / **Start +** move the audio under the region by 10 ms (Shift: 1 ms) without moving the region. Ctrl + wheel zooms. Every edit is one undo step. Not available for stretched or transposed audio.
+
 ## Functions borrowed from other DAWs (v0.12, Vulkan version)
 | From | Function | What it does |
 | --- | --- | --- |

@@ -79,11 +79,12 @@ void Studio::drawAudioEditor(const Rect& r) {
 
     // ---- layout
     const Rect ruler{r.x + 16, r.y + 38, r.w - 32, 16};
-    const Rect wave{r.x + 16, ruler.bottom() + 2, r.w - 32, std::max(40.f, r.bottom() - ruler.bottom() - 14)};
+    const Rect wave{r.x + 16, ruler.bottom() + 2, r.w - 32, std::max(40.f, r.bottom() - ruler.bottom() - 42)};
     m_aeWave = wave;
     if (wave.w < 80 || wave.h < 40) return;
     // ---- zoom and scroll: m_aeScroll is the part of the region (0..1) at the left edge, 1 / m_aeZoom of it is visible
-    if (const int key = ti * 100000 + ri; key != m_aeKey) { m_aeKey = key; m_aeZoom = 1.0; m_aeScroll = 0.0; }
+    if (const int key = ti * 100000 + ri; key != m_aeKey) { m_aeKey = key; m_aeZoom = 1.0; m_aeScroll = 0.0; m_aeSelA = m_aeSelB = -1; }
+    if (m_aeSelB > rg.frames) { m_aeSelA = m_aeSelB = -1; }   // the region got shorter (a delete, an undo)
     auto zoomTo = [&](double z, double anchorX) {   // keeps the point under anchorX where it is
         const double visOld = 1.0 / m_aeZoom, a = m_aeScroll + double(anchorX - wave.x) / double(wave.w) * visOld;
         m_aeZoom = std::clamp(z, 1.0, 64.0);
@@ -192,7 +193,29 @@ void Studio::drawAudioEditor(const Rect& r) {
         m_s.setRegionAudio(ti, ri, gain, fi, fo, false);
     }
 
-    // ---- the playhead, and a click in the waveform moves it
+    // ---- the gain handle: a line across the region and a handle at its right end; dragging it up or down sets the region gain (+12 dB at the top,
+    // -24 dB at the bottom)
+    {
+        const float yOf = topY + float((12.0 - double(rg.gainDb)) / 36.0) * (botY - topY);
+        dl.hline(wave.x, wave.right(), yOf, scaleAlpha(accent, 0.35f));
+        const float gx = wave.right() - 14;
+        const Rect hit{gx - 9, yOf - 9, 18, 18};
+        const Interact it = g.interact(id("ae-gain"), hit);
+        const bool on = it.hovered || g.isActive(id("ae-gain"));
+        dl.rect({gx - 5.f, yOf - 5.f, 10.f, 10.f}, on ? accent : mix(accent, bg0, 0.25f));
+        if (it.hovered || it.held) g.setCursor(Cursor::ResizeV);
+        std::snprintf(b, sizeof b, "%+.1f dB", double(rg.gainDb));
+        if (on) dl.text(gx - 62, yOf - 16, b, textDim, small);
+        if (it.doubleClicked) { m_s.checkpoint(); m_s.setRegionAudio(ti, ri, 0.f, rg.fadeIn, rg.fadeOut, false); }
+        else if (it.held) {
+            if (it.pressed) { m_aeGainDb = double(rg.gainDb); m_s.checkpoint(); }   // one undo step per grab
+            m_aeGainDb = std::clamp(m_aeGainDb - double(it.dy) / double(botY - topY) * 36.0, -24.0, 12.0);
+            const float want = float(std::round(m_aeGainDb * 10.0) / 10.0);
+            if (want != rg.gainDb) m_s.setRegionAudio(ti, ri, want, rg.fadeIn, rg.fadeOut, false);
+        }
+    }
+
+    // ---- the playhead; a click in the waveform moves it, a drag selects a range
     const double beats = m_s.regionBeats(rg);
     const double pos = m_s.positionBeats();
     if (pos >= rg.start && pos <= rg.start + beats && beats > 0) {
@@ -201,10 +224,61 @@ void Studio::drawAudioEditor(const Rect& r) {
     }
     const Rect seekArea{wave.x, wave.y + 14, wave.w, wave.h - 14};
     const Interact sk = g.interact(id("ae-seek"), seekArea, false);
+    auto frameAt = [&](float mx) { return core::i64(std::llround(std::clamp(s0 + double(mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * frames)); };
     if (sk.hovered) g.setCursor(Cursor::IBeam);
-    if (sk.pressed && beats > 0) m_s.seekBeats(rg.start + std::clamp(s0 + double(sk.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * beats);
+    if (sk.pressed && beats > 0) {
+        m_s.seekBeats(rg.start + std::clamp(s0 + double(sk.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * beats);
+        m_aeAnchor = frameAt(sk.mx); m_aeDragged = false; m_aeSelA = m_aeSelB = -1;
+    }
+    if (sk.held && !sk.pressed) {
+        if (!m_aeDragged && std::fabs(sk.mx - sk.startX) > 3.f) m_aeDragged = true;
+        if (m_aeDragged) {
+            const core::i64 cur = frameAt(sk.mx);
+            m_aeSelA = std::min(m_aeAnchor, cur); m_aeSelB = std::max(m_aeAnchor, cur);
+        }
+    }
+    if (m_aeSelB > m_aeSelA && m_aeSelA >= 0) {
+        const float xa = wave.x + float((double(m_aeSelA) / frames - s0) / vis) * wave.w, xb = wave.x + float((double(m_aeSelB) / frames - s0) / vis) * wave.w;
+        dl.rect({xa, wave.y, std::max(1.f, xb - xa), wave.h}, scaleAlpha(accent, 0.2f));
+        dl.rect({xa, wave.y, 1.f, wave.h}, accent);
+        dl.rect({xb - 1.f, wave.y, 1.f, wave.h}, accent);
+        std::snprintf(b, sizeof b, "%.0f ms", double(m_aeSelB - m_aeSelA) * 1000.0 / sr);
+        dl.text(std::max(wave.x + 2, xa + 3), wave.bottom() - 14, b, text, small);
+    }
     dl.popClip();
-    dl.textIn({wave.x, wave.bottom() + 1, wave.w, 12}, tr("Drag the round handles to set the fades. Double-click a handle to remove its fade. Click the waveform to move the playhead. Ctrl + wheel zooms, the wheel scrolls."), textMute, small);
+
+    // ---- what can be done with the selection (and the start point)
+    {
+        const bool sel = m_aeSelB > m_aeSelA && m_aeSelA >= 0;
+        const core::i64 a = m_aeSelA, b2 = m_aeSelB;
+        const float y = wave.bottom() + 3;
+        float x = wave.x;
+        auto btn = [&](const char* name, const char* label, float w, bool enabled, const char* tip) {
+            const Rect q{x, y, w, 24};
+            x += w + 4;
+            g.tip(id(name), tip);
+            return g.button(id(name), q, label, ButtonKind::Normal, enabled);
+        };
+        bool did = false;
+        if (btn("ae-del", "Delete", 60, sel, "Cut the selection out and close the gap (Delete)")) did = m_s.deleteRegionRange(ti, ri, a, b2);
+        if (btn("ae-sil", "Silence", 60, sel, "Make the selection silent")) did = m_s.silenceRegionRange(ti, ri, a, b2);
+        if (btn("ae-fin", "Fade In", 64, sel, "Fade in over the selection")) did = m_s.fadeRegionRange(ti, ri, a, b2, true);
+        if (btn("ae-fout", "Fade Out", 68, sel, "Fade out over the selection")) did = m_s.fadeRegionRange(ti, ri, a, b2, false);
+        if (btn("ae-gdn", "-3 dB", 52, sel, "Make the selection 3 dB quieter")) did = m_s.gainRegionRange(ti, ri, a, b2, -3.f);
+        if (btn("ae-gup", "+3 dB", 52, sel, "Make the selection 3 dB louder")) did = m_s.gainRegionRange(ti, ri, a, b2, 3.f);
+        if (btn("ae-res", "Restore", 60, sel && rg.canRestore(), "Bring back the original audio in the selection")) did = m_s.restoreRegionRange(ti, ri, a, b2);
+        x += 12;
+        const core::i64 ms10 = core::i64(sr / 100.0);
+        if (btn("ae-sl", "Start -", 56, true, "Move the audio under the region 10 ms earlier (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? -ms10 / 10 : -ms10);
+        if (btn("ae-sr", "Start +", 56, true, "Move the audio under the region 10 ms later (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? ms10 / 10 : ms10);
+        // over the editor with a selection, Delete / Backspace cut the selection (not the region): the shortcuts leave these keys alone, as in the piano roll
+        if (sel && g.hovering(r)) {
+            m_prFocus = true;
+            if (!g.textFocused() && (g.key(KeyDelete, 0, false, true) || g.key(KeyBackspace, 0, false, true))) did = m_s.deleteRegionRange(ti, ri, a, b2);
+        }
+        if (did) { m_aeSelA = m_aeSelB = -1; m_modelDirty = true; }
+    }
+    dl.textIn({wave.x, wave.bottom() + 29, wave.w, 12}, tr("Drag the round handles to set the fades, the square one for the gain. Click the waveform to move the playhead, drag to select a part. Ctrl + wheel zooms, the wheel scrolls."), textMute, small);
 }
 
 // --------------------------------------------------------------------------------------------------------- piano roll

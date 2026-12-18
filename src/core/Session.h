@@ -227,6 +227,14 @@ public:
     // keeps only the part inside the locators, and makes the overlap of neighbouring audio regions a crossfade.
     int separateRegionAtLocators(int t, int r);
     bool trimRegionToLocators(int t, int r);
+    // ---- waveform editing (v0.15; WaveEdit15.cpp). Ranges are in frames from the start of the region, [a, b). Every one is a single undo step.
+    // Edge ramps of up to 5 ms keep silence / gain / delete from clicking. They need a region that is not stretched or transposed.
+    bool silenceRegionRange(int t, int r, i64 a, i64 b);
+    bool deleteRegionRange(int t, int r, i64 a, i64 b);              // closes the gap: the region gets shorter (restore is not possible afterwards)
+    bool fadeRegionRange(int t, int r, i64 a, i64 b, bool fadeIn);   // a fade over the selection, worked into the audio
+    bool gainRegionRange(int t, int r, i64 a, i64 b, float db);
+    bool restoreRegionRange(int t, int r, i64 a, i64 b);             // the selection as it was before the first range edit
+    bool slipRegionAudio(int t, int r, i64 deltaFrames);             // moves the audio under the region: the start point, the region stays where it is
     int autoCrossfade(int t);
     // Cubase: transposes every region of a track (MIDI notes, or the pitch of audio regions; Drummer regions stay), and splits a MIDI region
     // into one region per pitch (returns how many regions were made, 0 when the region has fewer than two pitches).
