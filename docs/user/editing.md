@@ -61,6 +61,8 @@ The **gain** and the **fade in / out** of an audio region are set in the inspect
 
 **Pitch (Vulkan version, Editor tab).** The **Pitch** button shows the sung notes found in the audio as bars at their pitch; orange bars are more than 10 cents away from a semitone. **Tune** moves the notes in the selection (or in the whole region when nothing is selected) to the nearest semitone; **-1 st** / **+1 st** move the selection by a semitone (Shift: 10 cents). The length of the audio does not change; large shifts change the colour of a voice because the formants are not preserved. Every edit is one undo step.
 
+**Vocal to MIDI.** *Region > Convert Vocal to MIDI* (or **To MIDI** in the Pitch view) writes the sung notes of an audio region as MIDI notes on a new track. It follows the pitch, so notes sung legato (without a new attack) are found, and vibrato does not split a note. It works for one voice or instrument at a time, not for chords; for plucked or struck notes with clear attacks, *Convert Melody to MIDI* can be the better choice.
+
 ## Functions borrowed from other DAWs (v0.12, Vulkan version)
 | From | Function | What it does |
 | --- | --- | --- |

@@ -281,6 +281,10 @@ void Studio::registerCommands() {
         const int n = m_s.convertMelodyToMidi(t, r);
         if (n > 0) message(fmt("%1 notes written to a new track.", std::to_string(n)));
     }), audio);
+    addCmd("Region", "Convert Vocal to MIDI", "", 0, 0, sel([this](int t, int r) {
+        const int n = m_s.convertVocalToMidi(t, r);
+        if (n > 0) message(fmt("%1 notes written to a new track.", std::to_string(n)));
+    }), audio);
     // ---- v0.14: Pro Tools
     addCmd("Region", "Close Gaps", "", 0, 0, sel([this](int t, int) {
         const int n = m_s.closeGaps(t);

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip6: vocal to MIDI)
+- **Convert Vocal to MIDI** (`Session::convertVocalToMidi`, `src/core/Pitch15.cpp`; Region menu and the **To MIDI** button of the Pitch view): one voice or instrument becomes MIDI notes on a new track, built from the pitch notes of wip5. Unlike Convert Melody to MIDI (v0.14, which needs an attack for every note) a change of pitch starts a new note, so **legato singing** works; vibrato stays inside one note; two notes of the same pitch with a gap under 50 ms become one; velocity follows the level of each note. Pitches are rounded to the nearest semitone (24 .. 108). One undo step.
+- Tests: `testV015VocalToMidi` (legato 57 - 60 - 64 with vibrato of 30 cents found as three notes within 0.2 beats, which Convert Melody cannot do; gaps of 30 ms and 200 ms; noise; bad input) and the To MIDI button in the Vulkan UI test.
+
 ### Added (wip5: vocal pitch)
 - **Pitch tracking** (`dsp::trackPitch`, `dsp::segmentPitch` in `src/dsp/AudioAnalysis.cpp`): YIN on the mono mix (70 .. 1000 Hz, a result every 512 frames, at 22.05 kHz internally), then grouping of the voiced frames into sung notes (a new note when the pitch leaves the running median by more than 0.7 semitone, notes shorter than 60 ms are dropped).
 - **Pitch view** (Vulkan Editor tab, **Pitch** button): the notes as bars at their pitch with the semitones as faint lines; a note that is more than 10 cents off its semitone is orange, and the bar is labelled with the note name and the deviation in cents. Beats and Pitch exclude each other.

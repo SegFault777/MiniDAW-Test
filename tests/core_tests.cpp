@@ -3148,10 +3148,78 @@ static void testV015Pitch() {
     if (tq >= 0) CHECK(q.pitchNotes(tq, 0).empty());
 }
 
+// v0.15: vocal to MIDI - legato notes without attacks, vibrato, gaps
+static void testV015VocalToMidi() {
+    auto sing = [](const std::vector<std::pair<double, double>>& parts /* midi (0 = rest), seconds */, double vibrato) {
+        std::vector<float> pcm;
+        double ph = 0, tsec = 0;
+        for (const auto& p : parts) {
+            const size_t n = size_t(p.second * kSampleRate);
+            for (size_t i = 0; i < n; ++i, tsec += 1.0 / kSampleRate) {
+                if (p.first <= 0) { pcm.push_back(0.f); pcm.push_back(0.f); continue; }
+                const double st = p.first + vibrato * std::sin(2 * 3.14159265 * 5.5 * tsec);
+                ph += 2 * 3.14159265 * 440.0 * std::pow(2.0, (st - 69.0) / 12.0) / kSampleRate;
+                const float v = 0.4f * (std::sin(float(ph)) + 0.3f * std::sin(2 * float(ph)));
+                pcm.push_back(v); pcm.push_back(v);
+            }
+        }
+        return pcm;
+    };
+    auto load = [](Session& s, const std::vector<float>& pcm, const char* name) -> int {
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const std::string f = tmpDir() + "/" + name;
+        std::string err;
+        if (!writeWavFile(f, pcm, &err)) return -1;
+        s.importAudio(f, -1, 0);
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) return i;
+        return -1;
+    };
+    {   // legato: 57 -> 60 -> 64 without a break or an attack, with vibrato of +- 30 cents (and a silent lead in)
+        Session s;
+        std::vector<float> pcm = sing({{0, 0.2}, {57, 0.6}, {60, 0.6}, {64, 0.6}, {0, 0.3}}, 0.3);
+        const int t = load(s, pcm, "legato.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const std::size_t d = s.undoDepth();
+        const int tracks0 = s.trackCount();
+        const int n = s.convertVocalToMidi(t, 0);
+        CHECK(n == 3 && s.trackCount() == tracks0 + 1 && s.undoDepth() == d + 1);
+        const auto notes = s.snapshot().back().regions[0].notes;
+        if (notes.size() == 3) {
+            CHECK(notes[0].pitch == 57 && notes[1].pitch == 60 && notes[2].pitch == 64);
+            CHECK(std::fabs(notes[0].start - 0.4) < 0.15 && std::fabs(notes[1].start - 1.6) < 0.2 && std::fabs(notes[2].start - 2.8) < 0.2);
+            CHECK(notes[0].length > 1.0 && notes[0].length < 1.5);
+            CHECK(notes[0].velocity >= 1 && notes[0].velocity <= 127);
+        } else CHECK(false);
+        s.undo();
+        CHECK(s.trackCount() == tracks0);
+        // the old converter needs attacks: it finds fewer notes in legato singing (this documents why the new one exists)
+        CHECK(s.convertMelodyToMidi(t, 0) < 3);
+    }
+    {   // the same pitch twice: a 30 ms gap is one note, a 200 ms gap is two
+        Session s;
+        int t = load(s, sing({{0, 0.2}, {60, 0.5}, {0, 0.03}, {60, 0.5}, {0, 0.2}}, 0.0), "gap_short.wav");
+        if (t >= 0) CHECK(s.convertVocalToMidi(t, 0) == 1);
+        Session q;
+        t = load(q, sing({{0, 0.2}, {60, 0.5}, {0, 0.2}, {60, 0.5}, {0, 0.2}}, 0.0), "gap_long.wav");
+        if (t >= 0) CHECK(q.convertVocalToMidi(t, 0) == 2);
+    }
+    {   // noise is not a voice; silence and bad input do nothing
+        Session s;
+        std::vector<float> noise(size_t(kSampleRate) * 2, 0.f);
+        unsigned seed = 11;
+        for (int i = 0; i < kSampleRate; ++i) { seed = seed * 1664525u + 1013904223u; noise[size_t(2 * i)] = noise[size_t(2 * i + 1)] = (float(seed >> 8) / 8388608.f - 1.f) * 0.3f; }
+        const int t = load(s, noise, "noise_v.wav");
+        if (t >= 0) CHECK(s.convertVocalToMidi(t, 0) == 0);
+        CHECK(s.convertVocalToMidi(99, 0) == 0 && s.convertVocalToMidi(0, 9) == 0);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

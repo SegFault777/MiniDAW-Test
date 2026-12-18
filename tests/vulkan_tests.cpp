@@ -1127,6 +1127,7 @@ int main(int argc, char** argv) {
             const core::Region q0 = sa.snapshot()[0].regions[0];
             const std::size_t depth0 = sa.undoDepth();
             const float by = w.bottom() + 15, wy = w.y + 60;
+            bool pitchOn = true;
             ra.click(w.x + 682, by); ra.frame(2);
             CHECK(!sta.audioEditorNotes().empty());
             ra.shot("/tmp/vk_audioedit_pitch.ppm");
@@ -1146,8 +1147,17 @@ int main(int argc, char** argv) {
                 ra.shot("/tmp/vk_audioedit_pitch_tune.ppm");
                 while (sa.undoDepth() > depth0) sa.undo();
                 CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+                const int tracks0 = sa.trackCount();
+                ra.shot("/tmp/vk_audioedit_pitch_premidi.ppm");
+                ra.click(w.x + 916, by); ra.frame(3);                                       // To MIDI: a new track with the notes
+                CHECK(sa.trackCount() == tracks0 + 1 && sa.snapshot().back().regions[0].midi && !sa.snapshot().back().regions[0].notes.empty());
+                ra.shot("/tmp/vk_audioedit_pitch_midi.ppm");
+                ra.click(w.x + 682, by); ra.frame(2); pitchOn = false;                      // Pitch off: the arranger shows the new track
+                ra.shot("/tmp/vk_audioedit_pitch_midi_arr.ppm");
+                sa.undo();
+                CHECK(sa.trackCount() == tracks0);
             }
-            ra.click(w.x + 682, by); ra.frame(2);   // off again
+            if (pitchOn) { ra.click(w.x + 682, by); ra.frame(2); }   // off again
         }
         // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
         CHECK(sta.audioEditorZoom() == 1.0);

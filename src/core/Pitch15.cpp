@@ -128,4 +128,56 @@ int Session::tunePitchRange(int t, int r, i64 a, i64 b, double strength) {
     return int(shifts.size());
 }
 
+int Session::convertVocalToMidi(int t, int r, double splitSemitones, double minNoteMs) {
+    MD_PITCH_PREP()
+    splitSemitones = std::clamp(splitSemitones, 0.3, 2.0);
+    minNoteMs = std::clamp(minNoteMs, 20.0, 500.0);
+    const float* in = rg.audio->pcm.data() + rg.offset * 2;
+    const auto fr = dsp::trackPitch(in, size_t(rg.frames));
+    const auto segs = dsp::segmentPitch(fr, 512, splitSemitones, size_t(minNoteMs * kSampleRate / 1000.0));
+    if (segs.empty()) { message(tr("No clear melody found: this works for one voice or instrument at a time.")); return 0; }
+    struct N { size_t s, e; int pitch; };
+    std::vector<N> merged;
+    for (const dsp::PitchSegment& sg : segs) {
+        const int pitch = std::clamp(int(std::lround(sg.midi)), 24, 108);
+        if (!merged.empty() && merged.back().pitch == pitch && sg.start < merged.back().e + size_t(0.05 * kSampleRate)) merged.back().e = sg.end;
+        else merged.push_back({sg.start, std::min<size_t>(sg.end, size_t(rg.frames)), pitch});
+    }
+    std::vector<float> level;
+    float top = 1e-6f;
+    for (const N& n : merged) {
+        double sum = 0;
+        for (size_t i = n.s; i < n.e; ++i) { const float m = 0.5f * (in[2 * i] + in[2 * i + 1]); sum += double(m) * m; }
+        const float rms = float(std::sqrt(sum / double(std::max<size_t>(1, n.e - n.s))));
+        level.push_back(rms);
+        top = std::max(top, rms);
+    }
+    const auto tm = tempoMap();
+    const double base = tm->beatToFrame(rg.start);
+    std::vector<Note> notes;
+    for (size_t k = 0; k < merged.size(); ++k) {
+        Note nt;
+        nt.pitch = merged[k].pitch;
+        nt.start = std::max(0.0, tm->frameToBeat(base + double(merged[k].s)) - rg.start);
+        nt.length = std::max(0.1, tm->frameToBeat(base + double(merged[k].e)) - tm->frameToBeat(base + double(merged[k].s)));
+        nt.velocity = std::clamp(int(45 + 75 * level[k] / top), 1, 127);
+        notes.push_back(nt);
+    }
+    checkpoint();
+    {
+        std::lock_guard<std::mutex> l(m_mutex);
+        Track nt = makeTrack(TrackType::Instrument, rg.name + " (vocal)");
+        Region mr;
+        mr.midi = true;
+        mr.name = "Vocal";
+        mr.start = rg.start;
+        mr.lengthBeats = std::max(0.25, regionBeats(rg));
+        mr.notes = notes;
+        nt.regions.push_back(mr);
+        m_tracks.push_back(std::move(nt));
+    }
+    changed(true);
+    return int(notes.size());
+}
+
 }  // namespace core

@@ -254,7 +254,10 @@ public:
     // ---- vocal pitch (v0.15; Pitch15.cpp). Positions are frames from the start of the region.
     std::vector<dsp::PitchSegment> pitchNotes(int t, int r) const;                     // the sung notes found in the region (empty: none / not an audio region)
     bool shiftPitchRange(int t, int r, i64 a, i64 b, double semitones);                 // moves the pitch of [a, b) by 'semitones' (fractions are cents / 100); the length stays
-    int tunePitchRange(int t, int r, i64 a, i64 b, double strength = 1.0);             // moves every note that touches [a, b) towards the nearest semitone; returns how many moved
+    int tunePitchRange(int t, int r, i64 a, i64 b, double strength = 1.0);
+    // One voice or instrument to MIDI on a new track. Unlike convertMelodyToMidi it does not need an attack for every note: a change of pitch
+    // starts a new note (legato singing), vibrato stays inside one note, and two notes of the same pitch with a gap of less than 50 ms are one.
+    int convertVocalToMidi(int t, int r, double splitSemitones = 0.7, double minNoteMs = 60.0);             // moves every note that touches [a, b) towards the nearest semitone; returns how many moved
     // ---- audio beat markers (v0.15; BeatMarkers15.cpp). Positions are frames from the start of the region.
     std::vector<i64> beatMarkers(int t, int r, double sensitivity = 0.5) const;                          // where the hits are (empty: none / not an audio region)
     bool moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity = 0.5);                  // moves ONE hit; only the parts next to it are stretched

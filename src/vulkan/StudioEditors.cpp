@@ -354,6 +354,9 @@ void Studio::drawAudioEditor(const Rect& r) {
             if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest semitone")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0) > 0;
             if (btn("ae-pdn", "-1 st", 52, sel, "Lower the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? -0.1 : -1.0);
             if (btn("ae-pup", "+1 st", 52, sel, "Raise the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? 0.1 : 1.0);
+            if (btn("ae-tomidi", "To MIDI", 64, !m_aeNotes.empty(), "Write the sung notes as MIDI notes on a new track (legato notes and vibrato are handled)")) {
+                if (m_s.convertVocalToMidi(ti, ri) > 0) { pd = true; m_aeNoteAudio = nullptr; }
+            }
             if (pd) m_modelDirty = true;
         }
         if (m_aeBeats) {
