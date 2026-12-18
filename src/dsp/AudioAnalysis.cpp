@@ -140,4 +140,70 @@ std::vector<size_t> findTransients(const float* stereo, size_t frames, double se
     return out;
 }
 
+std::vector<PitchFrame> trackPitch(const float* in, size_t frames, size_t hop) {
+    std::vector<PitchFrame> out;
+    if (!in || frames < 4096 || hop == 0) return out;
+    // work at 22.05 kHz (average of two frames): a quarter of the work, and nothing above 1 kHz is needed
+    const size_t n2 = frames / 2;
+    std::vector<float> x(n2);
+    for (size_t i = 0; i < n2; ++i) x[i] = 0.25f * (in[4 * i] + in[4 * i + 1] + in[4 * i + 2] + in[4 * i + 3]);
+    constexpr size_t W = 1024;
+    const double sr = kRate / 2;
+    const size_t tauMin = size_t(sr / 1000.0), tauMax = size_t(sr / 70.0);
+    std::vector<double> d(tauMax + 2), cm(tauMax + 2);
+    for (size_t centre = 2048; centre + 2048 <= frames; centre += hop) {
+        PitchFrame pf; pf.frame = centre;
+        const size_t c2 = centre / 2, s0 = c2 - W / 2;   // the window starts here; it needs W + tauMax samples
+        if (s0 + W + tauMax >= n2) { out.push_back(pf); continue; }
+        double energy = 0;
+        for (size_t j = 0; j < W; ++j) energy += double(x[s0 + j]) * x[s0 + j];
+        if (energy / double(W) < 1e-6) { out.push_back(pf); continue; }   // below -60 dBFS rms: silence
+        for (size_t tau = 1; tau <= tauMax; ++tau) {
+            double sum = 0;
+            for (size_t j = 0; j < W; ++j) { const double df = double(x[s0 + j]) - x[s0 + j + tau]; sum += df * df; }
+            d[tau] = sum;
+        }
+        double run = 0;
+        cm[0] = 1;
+        for (size_t tau = 1; tau <= tauMax; ++tau) { run += d[tau]; cm[tau] = run > 0 ? d[tau] * double(tau) / run : 1.0; }
+        size_t best = 0;
+        for (size_t tau = std::max<size_t>(tauMin, 2); tau < tauMax; ++tau)
+            if (cm[tau] < 0.15) { while (tau + 1 < tauMax && cm[tau + 1] < cm[tau]) ++tau; best = tau; break; }
+        if (best == 0) {
+            double lowest = 1e9;
+            for (size_t tau = std::max<size_t>(tauMin, 2); tau < tauMax; ++tau) if (cm[tau] < lowest) { lowest = cm[tau]; best = tau; }
+        }
+        if (best < 2 || best + 1 > tauMax) { out.push_back(pf); continue; }
+        // parabolic interpolation around the minimum
+        const double a = cm[best - 1], b = cm[best], c = cm[best + 1];
+        const double den = a - 2 * b + c;
+        const double shift = std::fabs(den) > 1e-12 ? 0.5 * (a - c) / den : 0.0;
+        const double tau = double(best) + std::clamp(shift, -1.0, 1.0);
+        pf.confidence = std::clamp(1.0 - b, 0.0, 1.0);
+        if (pf.confidence >= 0.8) pf.midi = 69.0 + 12.0 * std::log2(sr / tau / 440.0);
+        out.push_back(pf);
+    }
+    return out;
+}
+
+std::vector<PitchSegment> segmentPitch(const std::vector<PitchFrame>& fr, size_t hop, double split, size_t minFrames) {
+    std::vector<PitchSegment> out;
+    std::vector<double> cur;   // the pitches of the note that is being collected
+    size_t start = 0, last = 0;
+    auto median = [](std::vector<double> v) { std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; };
+    auto close = [&]() {
+        if (!cur.empty() && last + hop - start >= minFrames) { PitchSegment sg; sg.start = start; sg.end = last + hop; sg.midi = median(cur); out.push_back(sg); }
+        cur.clear();
+    };
+    for (const PitchFrame& f : fr) {
+        if (f.midi <= 0) { close(); continue; }
+        if (!cur.empty() && (f.frame > last + hop * 2 || std::fabs(f.midi - median(cur)) > split)) close();
+        if (cur.empty()) start = f.frame - hop / 2;
+        cur.push_back(f.midi);
+        last = f.frame;
+    }
+    close();
+    return out;
+}
+
 }  // namespace dsp

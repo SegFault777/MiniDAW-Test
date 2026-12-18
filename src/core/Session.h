@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "../dsp/AudioAnalysis.h"
 #include "../dsp/TempoMap.h"
 #include "AudioIO.h"
 #include "I18n.h"
@@ -250,6 +251,10 @@ public:
     // lands on the grid (strength 1) or part of the way (strength < 1). The region keeps its start and length. Returns how many hits moved
     // (0: nothing to do or failed). Undoable; the result is a new recording inside the region (no longer linked to the original file).
     int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
+    // ---- vocal pitch (v0.15; Pitch15.cpp). Positions are frames from the start of the region.
+    std::vector<dsp::PitchSegment> pitchNotes(int t, int r) const;                     // the sung notes found in the region (empty: none / not an audio region)
+    bool shiftPitchRange(int t, int r, i64 a, i64 b, double semitones);                 // moves the pitch of [a, b) by 'semitones' (fractions are cents / 100); the length stays
+    int tunePitchRange(int t, int r, i64 a, i64 b, double strength = 1.0);             // moves every note that touches [a, b) towards the nearest semitone; returns how many moved
     // ---- audio beat markers (v0.15; BeatMarkers15.cpp). Positions are frames from the start of the region.
     std::vector<i64> beatMarkers(int t, int r, double sensitivity = 0.5) const;                          // where the hits are (empty: none / not an audio region)
     bool moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity = 0.5);                  // moves ONE hit; only the parts next to it are stretched

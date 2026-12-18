@@ -59,6 +59,8 @@ The **gain** and the **fade in / out** of an audio region are set in the inspect
 
 **Beat markers (Vulkan version, Editor tab).** The **Beats** button shows the hits found in the audio as markers (**Sens -** / **Sens +** find fewer or more). Drag a marker to move that hit only: the parts next to it are stretched, the rest of the audio is not changed. **Groove** moves the hits to where the current groove template puts them (make one first with Make Groove Template on a MIDI region). Not available for stretched or transposed audio. Every move is one undo step.
 
+**Pitch (Vulkan version, Editor tab).** The **Pitch** button shows the sung notes found in the audio as bars at their pitch; orange bars are more than 10 cents away from a semitone. **Tune** moves the notes in the selection (or in the whole region when nothing is selected) to the nearest semitone; **-1 st** / **+1 st** move the selection by a semitone (Shift: 10 cents). The length of the audio does not change; large shifts change the colour of a voice because the formants are not preserved. Every edit is one undo step.
+
 ## Functions borrowed from other DAWs (v0.12, Vulkan version)
 | From | Function | What it does |
 | --- | --- | --- |

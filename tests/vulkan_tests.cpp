@@ -1122,6 +1122,33 @@ int main(int argc, char** argv) {
             ra.click(w.x + 618, by); ra.frame(2);   // off again
             CHECK(sa.undoDepth() == depth0);
         }
+        // pitch view: the Pitch button shows the sung notes; the buttons shift or tune the selection
+        {
+            const core::Region q0 = sa.snapshot()[0].regions[0];
+            const std::size_t depth0 = sa.undoDepth();
+            const float by = w.bottom() + 15, wy = w.y + 60;
+            ra.click(w.x + 682, by); ra.frame(2);
+            CHECK(!sta.audioEditorNotes().empty());
+            ra.shot("/tmp/vk_audioedit_pitch.ppm");
+            const auto notes = sta.audioEditorNotes();
+            if (!notes.empty()) {
+                const float xa = w.x + float(double(notes[0].start) / double(q0.frames)) * w.w, xb = w.x + float(double(notes[0].end) / double(q0.frames)) * w.w;
+                ra.move(xa + 2, wy); ra.frame(1); ra.down(xa + 2, wy);
+                for (int i = 1; i <= 4; ++i) { ra.move(xa + 2 + (xb - xa - 4) * float(i) / 4.f, wy); ra.frame(1); }
+                ra.up(xb - 2, wy); ra.frame(2);
+                core::i64 pa = 0, pb = 0;
+                CHECK(sta.audioEditorSelection(pa, pb));
+                ra.click(w.x + 854, by); ra.frame(3);                                       // +1 st
+                CHECK(sa.undoDepth() == depth0 + 1 && sa.snapshot()[0].regions[0].audio != q0.audio && sa.snapshot()[0].regions[0].frames == q0.frames);
+                CHECK(sta.audioEditorSelection(pa, pb));                                    // the selection stays
+                ra.shot("/tmp/vk_audioedit_pitch_shift.ppm");
+                ra.click(w.x + 742, by); ra.frame(3);                                       // Tune the selection
+                ra.shot("/tmp/vk_audioedit_pitch_tune.ppm");
+                while (sa.undoDepth() > depth0) sa.undo();
+                CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+            }
+            ra.click(w.x + 682, by); ra.frame(2);   // off again
+        }
         // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
         CHECK(sta.audioEditorZoom() == 1.0);
         ra.click(w.right() + 16 - 392 + 12, w.y - 56 + 16); ra.frame(3);

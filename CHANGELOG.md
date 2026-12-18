@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip5: vocal pitch)
+- **Pitch tracking** (`dsp::trackPitch`, `dsp::segmentPitch` in `src/dsp/AudioAnalysis.cpp`): YIN on the mono mix (70 .. 1000 Hz, a result every 512 frames, at 22.05 kHz internally), then grouping of the voiced frames into sung notes (a new note when the pitch leaves the running median by more than 0.7 semitone, notes shorter than 60 ms are dropped).
+- **Pitch view** (Vulkan Editor tab, **Pitch** button): the notes as bars at their pitch with the semitones as faint lines; a note that is more than 10 cents off its semitone is orange, and the bar is labelled with the note name and the deviation in cents. Beats and Pitch exclude each other.
+- **Correction by section** (`src/core/Pitch15.cpp`): `Session::shiftPitchRange` (the **-1 st / +1 st** buttons on the selection, Shift = 10 cents) and `Session::tunePitchRange` (**Tune**: every note that touches the selection, or the whole region without a selection, moves to the nearest semitone, `strength` 0..1). The length does not change, the edges of a changed part are blended with the original over up to 10 ms, one undo step.
+- Not done: formant preservation (the shift is a plain pitch shift, so large shifts change the vowel colour), scales / keys other than chromatic, drawing the pitch curve by hand.
+- Tests: `testV015Pitch` (three notes found within 80 ms and 10 cents, one tuned alone, all tuned, half strength, +2 semitones on a section, undo, bad input; ASan/UBSan clean) and a pitch UI test in `tests/vulkan_tests.cpp`.
+
 ### Added (wip4: audio beat markers)
 - **Beat markers** (`src/core/BeatMarkers15.cpp`, Vulkan Editor tab): the **Beats** button shows the hits found in the audio as orange markers (`Session::beatMarkers`; **Sens -/+** find fewer or more hits). Dragging a marker moves that hit only (`Session::moveBeat`): the two parts next to it are time-stretched, everything before the previous hit and after the next one is bit for bit the same, and the move is held within what the neighbours allow (stretch between 1/4 and 4, at least 10 ms). One undo step.
 - **Groove correction of audio** (`Session::grooveCorrectAudio`, the **Groove** button): the hits move to where the groove template (Make Groove Template on a MIDI region) puts them, with the same elastic warping as Elastic Quantize. Region length and position stay the same.

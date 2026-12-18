@@ -215,6 +215,42 @@ void Studio::drawAudioEditor(const Rect& r) {
         }
     }
 
+    // ---- pitch view: the sung notes of the region as bars at their pitch, with the semitones as faint lines
+    if (m_aePitch && rg.audio && !rg.flexed()) {
+        if (m_aeNoteAudio != rg.audio.get() || m_aeNoteOff != rg.offset || m_aeNoteFrames != rg.frames) {
+            m_aeNotes = m_s.pitchNotes(ti, ri);
+            m_aeNoteAudio = rg.audio.get(); m_aeNoteOff = rg.offset; m_aeNoteFrames = rg.frames;
+        }
+        if (!m_aeNotes.empty()) {
+            double lo = 1e9, hi = -1e9;
+            for (const auto& n : m_aeNotes) { lo = std::min(lo, n.midi); hi = std::max(hi, n.midi); }
+            lo = std::floor(lo) - 2; hi = std::ceil(hi) + 2;
+            if (hi - lo < 8) { const double c = 0.5 * (hi + lo); lo = c - 4; hi = c + 4; }
+            const float top = wave.y + 22, bot = wave.bottom() - 22;
+            auto yOfMidi = [&](double m) { return bot - float((m - lo) / (hi - lo)) * (bot - top); };
+            static const char* kNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            const Color pc = rgb(0x4c, 0xd9, 0x8a);
+            for (int m = int(std::ceil(lo)); m <= int(std::floor(hi)); ++m) {
+                dl.rect({wave.x, yOfMidi(m), wave.w, 1.f}, scaleAlpha(pc, m % 12 == 0 ? 0.25f : 0.1f));
+                if (hi - lo <= 24) { std::snprintf(b, sizeof b, "%s%d", kNames[((m % 12) + 12) % 12], m / 12 - 1); dl.text(wave.x + 2, yOfMidi(m) - 12, b, scaleAlpha(pc, 0.6f), small); }
+            }
+            for (const auto& n : m_aeNotes) {
+                const double f0 = double(n.start) / frames, f1 = double(n.end) / frames;
+                if (f1 < s0 || f0 > s0 + vis) continue;
+                const float x0 = wave.x + float((f0 - s0) / vis) * wave.w, x1 = wave.x + float((f1 - s0) / vis) * wave.w;
+                const float y = yOfMidi(n.midi);
+                const double nearest = std::round(n.midi), cents = (n.midi - nearest) * 100.0;
+                const bool intune = std::fabs(cents) < 10.0;
+                dl.rect({x0, y - 4.f, std::max(2.f, x1 - x0), 8.f}, intune ? pc : rgb(0xff, 0xc8, 0x40));
+                if (x1 - x0 > 50) {
+                    const int mi = int(nearest);
+                    std::snprintf(b, sizeof b, "%s%d %+.0fc", kNames[((mi % 12) + 12) % 12], mi / 12 - 1, cents);
+                    dl.text(x0 + 3, y - 18, b, text, small);
+                }
+            }
+        }
+    }
+
     // ---- beat markers: a marker is a hit that was found in the audio; dragging one moves that hit only (the parts next to it are stretched)
     if (m_aeBeats && rg.audio && !rg.flexed()) {
         if (m_aeMarkAudio != rg.audio.get() || m_aeMarkOff != rg.offset || m_aeMarkFrames != rg.frames || m_aeMarkSens != m_aeSens) {
@@ -306,9 +342,20 @@ void Studio::drawAudioEditor(const Rect& r) {
         if (btn("ae-sr", "Start +", 56, true, "Move the audio under the region 10 ms later (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? ms10 / 10 : ms10);
         // over the editor with a selection, Delete / Backspace cut the selection (not the region): the shortcuts leave these keys alone, as in the piano roll
         x += 12;
-        if (g.button(id("ae-beats"), Rect{x, y, 60, 24}, "Beats", m_aeBeats ? ButtonKind::Accent : ButtonKind::Normal)) { m_aeBeats = !m_aeBeats; m_aeMarkAudio = nullptr; }
+        if (g.button(id("ae-beats"), Rect{x, y, 60, 24}, "Beats", m_aeBeats ? ButtonKind::Accent : ButtonKind::Normal)) { m_aeBeats = !m_aeBeats; m_aeMarkAudio = nullptr; if (m_aeBeats) m_aePitch = false; }
         g.tip(id("ae-beats"), tr("Show the hits found in the audio as markers. Drag a marker to move that hit only."));
         x += 64;
+        if (g.button(id("ae-pitch"), Rect{x, y, 60, 24}, "Pitch", m_aePitch ? ButtonKind::Accent : ButtonKind::Normal)) { m_aePitch = !m_aePitch; m_aeNoteAudio = nullptr; if (m_aePitch) m_aeBeats = false; }
+        g.tip(id("ae-pitch"), tr("Show the sung notes found in the audio, at their pitch. Orange = more than 10 cents off a semitone."));
+        x += 64;
+        if (m_aePitch) {
+            const core::i64 all = rg.frames;
+            bool pd = false;   // the selection stays after a pitch edit, so that it can be moved again
+            if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest semitone")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0) > 0;
+            if (btn("ae-pdn", "-1 st", 52, sel, "Lower the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? -0.1 : -1.0);
+            if (btn("ae-pup", "+1 st", 52, sel, "Raise the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? 0.1 : 1.0);
+            if (pd) m_modelDirty = true;
+        }
         if (m_aeBeats) {
             std::snprintf(b, sizeof b, "%.1f", m_aeSens);
             if (btn("ae-sm", "Sens -", 52, m_aeSens > 0.15, "Find fewer hits")) m_aeSens = std::max(0.1, std::round((m_aeSens - 0.1) * 10) / 10);

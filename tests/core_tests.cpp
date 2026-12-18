@@ -3069,10 +3069,89 @@ static void testV015BeatMarkers() {
     }
 }
 
+// v0.15: vocal pitch - finding the notes, shifting a section, tuning notes to the nearest semitone
+static void testV015Pitch() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(120);
+    // three "sung" notes of 0.6 s with a pause: A3 (57) 30 cents flat, D4 (62) 40 cents sharp, A3 (57) in tune; a little vibrato on the second
+    const double midis[3] = {57 - 0.30, 62 + 0.40, 57.0};
+    const size_t frames = size_t(3 * kSampleRate);
+    std::vector<float> pcm(frames * 2, 0.f);
+    double ph = 0;
+    for (int k = 0; k < 3; ++k) {
+        const size_t a = size_t((0.2 + 1.0 * k) * kSampleRate), b = a + size_t(0.6 * kSampleRate);
+        for (size_t i = a; i < b && i < frames; ++i) {
+            const double st = midis[k] + (k == 1 ? 0.1 * std::sin(2 * 3.14159265 * 5.0 * double(i - a) / kSampleRate) : 0.0);
+            ph += 2 * 3.14159265 * 440.0 * std::pow(2.0, (st - 69.0) / 12.0) / kSampleRate;
+            const float env = float(std::min(1.0, std::min(double(i - a), double(b - i)) / 2000.0));
+            const float v = env * 0.4f * (std::sin(float(ph)) + 0.3f * std::sin(2 * float(ph)));
+            pcm[2 * i] = pcm[2 * i + 1] = v;
+        }
+    }
+    const std::string f = tmpDir() + "/pitch.wav";
+    std::string err;
+    CHECK(writeWavFile(f, pcm, &err));
+    s.importAudio(f, -1, 0);
+    int t = -1;
+    for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    const Region r0 = s.snapshot()[size_t(t)].regions[0];
+    // analysis: three notes, in the right places, with the right pitch (within 10 cents of the mean of the vibrato)
+    const auto notes = s.pitchNotes(t, 0);
+    CHECK(notes.size() == 3);
+    if (notes.size() == 3) {
+        for (int k = 0; k < 3; ++k) {
+            CHECK(std::fabs(double(notes[size_t(k)].start) / kSampleRate - (0.2 + k)) < 0.08 && std::fabs(double(notes[size_t(k)].end) / kSampleRate - (0.8 + k)) < 0.08);
+            CHECK(std::fabs(notes[size_t(k)].midi - midis[k]) < 0.1);
+        }
+    }
+    CHECK(s.pitchNotes(t, 7).empty() && s.pitchNotes(99, 0).empty());
+    // tune the first note only: it goes to 57 (within 10 cents), the others stay
+    const std::size_t d = s.undoDepth();
+    CHECK(s.tunePitchRange(t, 0, 0, i64(1.0 * kSampleRate), 1.0) == 1);
+    CHECK(s.undoDepth() == d + 1);
+    const Region r1 = s.snapshot()[size_t(t)].regions[0];
+    CHECK(r1.frames == r0.frames && r1.audio != r0.audio);
+    const auto n1 = s.pitchNotes(t, 0);
+    CHECK(n1.size() == 3);
+    if (n1.size() == 3) CHECK(std::fabs(n1[0].midi - 57.0) < 0.12 && std::fabs(n1[1].midi - midis[1]) < 0.1 && std::fabs(n1[2].midi - 57.0) < 0.1);
+    // everything: the second note goes to 62; a third run has nothing left to move
+    CHECK(s.tunePitchRange(t, 0, 0, i64(frames), 1.0) >= 1);
+    const auto n2 = s.pitchNotes(t, 0);
+    if (n2.size() == 3) CHECK(std::fabs(n2[1].midi - 62.0) < 0.12);
+    s.undo(); s.undo();
+    CHECK(s.snapshot()[size_t(t)].regions[0].audio == r0.audio);
+    // half strength moves half way
+    CHECK(s.tunePitchRange(t, 0, 0, i64(1.0 * kSampleRate), 0.5) == 1);
+    const auto n3 = s.pitchNotes(t, 0);
+    if (n3.size() == 3) CHECK(std::fabs(n3[0].midi - (57 - 0.15)) < 0.1);
+    s.undo();
+    // shifting a section by a number of semitones: +2 for the third note only
+    CHECK(s.shiftPitchRange(t, 0, i64(2.1 * kSampleRate), i64(2.9 * kSampleRate), 2.0));
+    const auto n4 = s.pitchNotes(t, 0);
+    if (n4.size() == 3) CHECK(std::fabs(n4[2].midi - 59.0) < 0.12 && std::fabs(n4[0].midi - midis[0]) < 0.1);
+    CHECK(s.snapshot()[size_t(t)].regions[0].frames == r0.frames);
+    s.undo();
+    // bad input does nothing
+    CHECK(!s.shiftPitchRange(t, 0, 0, 100000, 0.0) && !s.shiftPitchRange(t, 0, 100, 110, 1.0) && !s.shiftPitchRange(t, 3, 0, 100000, 1.0) && !s.shiftPitchRange(t, 0, 0, 100000, std::nan("")));
+    CHECK(s.tunePitchRange(99, 0, 0, 1000) == 0 && s.tunePitchRange(t, 0, 0, 1000, 1.0) == 0);   // no note in the first 1000 frames
+    // silence has no notes
+    Session q;
+    for (int i = q.trackCount() - 1; i >= 0; --i) q.removeTrack(i);
+    std::vector<float> quiet(size_t(kSampleRate) * 2, 0.f);
+    CHECK(writeWavFile(tmpDir() + "/quiet.wav", quiet, &err));
+    q.importAudio(tmpDir() + "/quiet.wav", -1, 0);
+    int tq = -1;
+    for (int i = 0; i < q.trackCount(); ++i) if (!q.snapshot()[size_t(i)].regions.empty()) tq = i;
+    if (tq >= 0) CHECK(q.pitchNotes(tq, 0).empty());
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

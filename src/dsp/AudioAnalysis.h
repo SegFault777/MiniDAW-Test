@@ -24,4 +24,16 @@ std::vector<std::pair<size_t, size_t>> findSoundRanges(const float* stereo, size
 /// 'minGapFrames' is the shortest distance between two transients. Used by Tab to Transient and Beat Detective.
 std::vector<size_t> findTransients(const float* stereo, size_t frames, double sensitivity = 0.5, size_t minGapFrames = 2205);
 
+/// One analysis frame of the pitch tracker: 'frame' is the centre of the window, 'midi' the pitch as a (fractional) MIDI note number
+/// (69 = A4 = 440 Hz), 0 when the frame has no clear pitch (silence, noise, consonants).
+struct PitchFrame { size_t frame = 0; double midi = 0; double confidence = 0; };
+/// YIN pitch tracking of the mono mix of interleaved 44.1 kHz stereo audio, 70 .. 1000 Hz, one result every 'hop' frames (window 2048).
+std::vector<PitchFrame> trackPitch(const float* stereo, size_t frames, size_t hop = 512);
+
+/// A steady stretch of pitch (a sung note): [start, end) in frames and its median pitch as a MIDI note number.
+struct PitchSegment { size_t start = 0, end = 0; double midi = 0; };
+/// Groups the voiced frames of trackPitch into notes: a new note starts when the pitch leaves the running median by more than
+/// 'splitSemitones' or after a gap; notes shorter than 'minFrames' are dropped.
+std::vector<PitchSegment> segmentPitch(const std::vector<PitchFrame>& frames, size_t hop = 512, double splitSemitones = 0.7, size_t minFrames = 2646);
+
 }  // namespace dsp
