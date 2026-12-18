@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip4: audio beat markers)
+- **Beat markers** (`src/core/BeatMarkers15.cpp`, Vulkan Editor tab): the **Beats** button shows the hits found in the audio as orange markers (`Session::beatMarkers`; **Sens -/+** find fewer or more hits). Dragging a marker moves that hit only (`Session::moveBeat`): the two parts next to it are time-stretched, everything before the previous hit and after the next one is bit for bit the same, and the move is held within what the neighbours allow (stretch between 1/4 and 4, at least 10 ms). One undo step.
+- **Groove correction of audio** (`Session::grooveCorrectAudio`, the **Groove** button): the hits move to where the groove template (Make Groove Template on a MIDI region) puts them, with the same elastic warping as Elastic Quantize. Region length and position stay the same.
+- Tests: `testV015BeatMarkers` (eight clicks found within 6 ms, one moved by 60 ms while the others stay, the audio before it bit identical, undo, clamping, bad input; a groove with two late 16ths; ASan/UBSan clean) and a marker drag test in `tests/vulkan_tests.cpp`.
+
 ### Added (wip3: waveform editing)
 - **Selection editing in the audio editor** (`src/core/WaveEdit15.cpp`, Vulkan Editor tab): drag in the waveform to select a part (a click still moves the playhead), then **Delete** (cuts it out and closes the gap; the Delete / Backspace key does the same while the mouse is over the editor), **Silence**, **Fade In / Fade Out** over the selection, **-3 dB / +3 dB**, and **Restore** (brings the original audio back into the selection). Silence and gain have 5 ms ramps at the edges, Delete crossfades the join, so none of them clicks. Every edit is one undo step and works on a new copy of the audio (the file is not touched).
 - **Restore** keeps the audio from before the first selection edit in memory (`Region::orig`); it works after silence, gain, fades and earlier restores, not after Delete (the length changed) and not after saving and reopening the project (not saved). Other operations that replace the audio drop the link, which is checked, not assumed.

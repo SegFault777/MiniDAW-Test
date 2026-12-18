@@ -2985,10 +2985,94 @@ static void testV015WaveEdit() {
     CHECK(!s.silenceRegionRange(t, 5, 0, 10) && !s.deleteRegionRange(99, 0, 0, 10) && !s.fadeRegionRange(t, 0, 50, 50, true) && !s.gainRegionRange(t, 0, 0, 10, std::nanf("")));
 }
 
+// v0.15: audio beat markers - finding the hits, moving a single hit, groove correction of audio
+static void testV015BeatMarkers() {
+    auto makeClicks = [](Session& s, const std::vector<double>& secs, double length, const char* name) -> int {
+        const size_t frames = size_t(length * kSampleRate);
+        std::vector<float> pcm(frames * 2, 0.f);
+        for (double h : secs)
+            for (int i = 0; i < 4000; ++i) {
+                const size_t k = size_t(h * kSampleRate) + size_t(i);
+                if (k >= frames) break;
+                const float e = std::exp(-float(i) / 500.f) * 0.8f * std::sin(2 * 3.14159265f * 800.f * float(i) / kSampleRate);
+                pcm[2 * k] = pcm[2 * k + 1] = e;
+            }
+        const std::string f = tmpDir() + "/" + name;
+        std::string err;
+        if (!writeWavFile(f, pcm, &err)) return -1;
+        s.importAudio(f, -1, 0);
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) return i;
+        return -1;
+    };
+    auto near = [](const std::vector<i64>& m, double sec, double tol) { for (i64 p : m) if (std::fabs(double(p) / kSampleRate - sec) <= tol) return true; return false; };
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        std::vector<double> hits;
+        for (int k = 1; k <= 8; ++k) hits.push_back(0.5 * k);
+        const int t = makeClicks(s, hits, 5.0, "beat_markers.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const auto marks = s.beatMarkers(t, 0, 0.5);
+        CHECK(marks.size() == 8);
+        for (double h : hits) CHECK(near(marks, h, 0.006));
+        CHECK(s.beatMarkers(t, 5, 0.5).empty() && s.beatMarkers(99, 0, 0.5).empty());
+        // move the fourth hit (2.0 s) 60 ms later: only the two parts next to it change
+        const Region before = s.snapshot()[size_t(t)].regions[0];
+        const std::size_t d = s.undoDepth();
+        CHECK(s.moveBeat(t, 0, i64(2.0 * kSampleRate) + 300, i64(2.06 * kSampleRate)));   // 'from' is a little off: it snaps to the hit
+        CHECK(s.undoDepth() == d + 1);
+        const Region after = s.snapshot()[size_t(t)].regions[0];
+        CHECK(after.frames == before.frames && after.start == before.start && after.audio != before.audio);
+        const auto m2 = s.beatMarkers(t, 0, 0.5);
+        CHECK(m2.size() == 8 && near(m2, 2.06, 0.006) && !near(m2, 2.0, 0.02));
+        for (double h : {0.5, 1.0, 1.5, 2.5, 3.0, 3.5, 4.0}) CHECK(near(m2, h, 0.006));   // the others stay where they were
+        // the audio before the previous hit is bit for bit the same
+        bool same = true;
+        for (i64 i = 0; i < i64(1.4 * kSampleRate) && same; ++i) same = after.audio->pcm[size_t(2 * i)] == before.audio->pcm[size_t(2 * i)];
+        CHECK(same);
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == before.audio);
+        // too far: the move is held within what the neighbours allow; a tiny move and bad input do nothing
+        CHECK(s.moveBeat(t, 0, i64(2.0 * kSampleRate), i64(9.0 * kSampleRate)));
+        CHECK(s.snapshot()[size_t(t)].regions[0].frames == before.frames);
+        const auto m3 = s.beatMarkers(t, 0, 0.5);
+        CHECK(m3.size() == 8 && !near(m3, 2.0, 0.02));
+        s.undo();
+        CHECK(!s.moveBeat(t, 0, marks[3], marks[3]) && !s.moveBeat(t, 3, 0, 1) && !s.moveBeat(99, 0, 0, 1));
+        // no template yet: nothing to correct
+        CHECK(s.grooveCorrectAudio(t, 0) == 0);
+    }
+    {
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);   // 1 beat = 0.5 s
+        const int t = makeClicks(s, {0.125, 0.25, 0.375, 0.5, 0.75, 1.0, 1.5, 2.0}, 3.0, "groove_audio.wav");   // beats 0.25 0.5 0.75 1 1.5 2 3 4
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const int ti = s.addTrack(TrackType::Instrument);
+        const int ri = s.addMidiRegion(ti, 8, 4);
+        s.setRegionNotes(ti, ri, {{60, 0, 0.1, 100}, {60, 0.25 + 0.05, 0.1, 100}, {60, 0.5, 0.1, 100}, {60, 0.75 + 0.05, 0.1, 100}});   // the 16ths on the off beats are late
+        CHECK(s.makeGrooveTemplate(ti, ri, 0.25));
+        const Region before = s.snapshot()[size_t(t)].regions[0];
+        const int moved = s.grooveCorrectAudio(t, 0, 0.5, 1.0);
+        CHECK(moved >= 2);
+        const auto m = s.beatMarkers(t, 0, 0.5);
+        CHECK(m.size() == 8);
+        CHECK(near(m, 0.15, 0.008) && near(m, 0.40, 0.008));                       // 0.125 -> +25 ms, 0.375 -> +25 ms (0.05 beat)
+        CHECK(near(m, 0.25, 0.008) && near(m, 0.5, 0.008) && near(m, 1.0, 0.008) && near(m, 2.0, 0.008));
+        CHECK(s.snapshot()[size_t(t)].regions[0].frames == before.frames);
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == before.audio);
+        CHECK(s.grooveCorrectAudio(t, 0, 0.5, 0.0) == 0 && s.grooveCorrectAudio(99, 0) == 0 && s.grooveCorrectAudio(ti, ri) == 0);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

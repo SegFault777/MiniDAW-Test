@@ -138,6 +138,7 @@ public:
     Rect arrangementRect() const { return m_rArr; }
     Rect dockRect() const { return m_rDock; }
     double audioEditorZoom() const { return m_aeZoom; }
+    const std::vector<core::i64>& audioEditorMarks() const { return m_aeMarks; }
     bool audioEditorSelection(core::i64& a, core::i64& b) const { a = m_aeSelA; b = m_aeSelB; return m_aeSelA >= 0 && m_aeSelB > m_aeSelA; }
     Rect audioEditorWave() const { return m_aeWave; }   // the waveform area of the audio editor (empty when it is not shown)
     int fullSnapshotCount() const { return m_fullSnapshots; }
@@ -310,6 +311,11 @@ private:
     core::i64 m_aeSelA = -1, m_aeSelB = -1;   // the selection in the audio editor, frames from the start of the region (none: -1)
     core::i64 m_aeAnchor = 0;                 // where a drag in the waveform began
     bool m_aeDragged = false;
+    bool m_aeBeats = false;                   // show the beat markers of the region in the audio editor
+    double m_aeSens = 0.5;                    // how sensitive the beat markers are
+    std::vector<core::i64> m_aeMarks;         // the markers as found (frames from the start of the region); recomputed when the audio or the sensitivity changes
+    const void* m_aeMarkAudio = nullptr; core::i64 m_aeMarkOff = -1, m_aeMarkFrames = -1; double m_aeMarkSens = -1;
+    int m_aeMarkDrag = -1;                    // the marker that is being dragged
     double m_aeGainDb = 0;                    // the gain (dB) that a drag of the gain handle is changing
     Rect m_rOverview, m_rMenu, m_rTransport, m_rStatus, m_rBrowser, m_rInspector, m_rDock, m_rArr, m_rRuler, m_rHeaders, m_rLanes, m_rBody;
     float m_browserW = 240, m_inspectorW = 264, m_dockH = 360, m_headerW = 216, m_trackH = 72;

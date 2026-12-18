@@ -250,6 +250,10 @@ public:
     // lands on the grid (strength 1) or part of the way (strength < 1). The region keeps its start and length. Returns how many hits moved
     // (0: nothing to do or failed). Undoable; the result is a new recording inside the region (no longer linked to the original file).
     int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
+    // ---- audio beat markers (v0.15; BeatMarkers15.cpp). Positions are frames from the start of the region.
+    std::vector<i64> beatMarkers(int t, int r, double sensitivity = 0.5) const;                          // where the hits are (empty: none / not an audio region)
+    bool moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity = 0.5);                  // moves ONE hit; only the parts next to it are stretched
+    int grooveCorrectAudio(int t, int r, double sensitivity = 0.5, double strength = 1.0);              // the hits go where the groove template says (see makeGrooveTemplate)
 
     // ---- v0.14: fifteen more functions (src/core/Features14.cpp), one undo step each ----
     // Logic Pro. audioHitsToMidi: finds the hits of an audio region (kick / snare / hi-hat from their sound) and writes them as notes of a new

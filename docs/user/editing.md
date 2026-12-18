@@ -57,6 +57,8 @@ The **gain** and the **fade in / out** of an audio region are set in the inspect
 
 **Editing a part of the waveform (Vulkan version, Editor tab).** Drag in the waveform to select a part; the buttons under it work on the selection: **Delete** (closes the gap, the region gets shorter), **Silence**, **Fade In**, **Fade Out**, **-3 dB**, **+3 dB** and **Restore** (the original audio again, only after silence, gain or fade edits and only until the project is closed). While the mouse is over the editor, the Delete key cuts the selection instead of deleting the region. The square handle at the right sets the region gain, **Start -** / **Start +** move the audio under the region by 10 ms (Shift: 1 ms) without moving the region. Ctrl + wheel zooms. Every edit is one undo step. Not available for stretched or transposed audio.
 
+**Beat markers (Vulkan version, Editor tab).** The **Beats** button shows the hits found in the audio as markers (**Sens -** / **Sens +** find fewer or more). Drag a marker to move that hit only: the parts next to it are stretched, the rest of the audio is not changed. **Groove** moves the hits to where the current groove template puts them (make one first with Make Groove Template on a MIDI region). Not available for stretched or transposed audio. Every move is one undo step.
+
 ## Functions borrowed from other DAWs (v0.12, Vulkan version)
 | From | Function | What it does |
 | --- | --- | --- |

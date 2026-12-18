@@ -1097,6 +1097,31 @@ int main(int argc, char** argv) {
             CHECK(sa.snapshot()[0].regions[0].frames == q0.frames && sa.snapshot()[0].regions[0].audio == q0.audio);
             (void)mid;
         }
+        // beat markers: the Beats button shows the hits found in the audio, dragging a marker moves that hit only
+        {
+            const core::Region q0 = sa.snapshot()[0].regions[0];
+            const std::size_t depth0 = sa.undoDepth();
+            const float by = w.bottom() + 15;
+            ra.click(w.x + 618, by); ra.frame(2);
+            const auto marks = sta.audioEditorMarks();
+            CHECK(marks.size() >= 3);
+            ra.shot("/tmp/vk_audioedit_beats.ppm");
+            if (marks.size() >= 3) {
+                const std::size_t k = marks.size() / 2;
+                const float mx = w.x + float(double(marks[k]) / double(q0.frames)) * w.w, my = w.bottom() - 10;
+                ra.move(mx, my); ra.frame(1); ra.down(mx, my);
+                for (int i = 1; i <= 5; ++i) { ra.move(mx + 3.f * float(i), my); ra.frame(1); }
+                ra.shot("/tmp/vk_audioedit_beat_drag.ppm");
+                ra.up(mx + 15.f, my); ra.frame(3);
+                const core::Region q1 = sa.snapshot()[0].regions[0];
+                CHECK(sa.undoDepth() == depth0 + 1 && q1.audio != q0.audio && q1.frames == q0.frames);
+                ra.shot("/tmp/vk_audioedit_beat_moved.ppm");
+                sa.undo();
+                CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+            }
+            ra.click(w.x + 618, by); ra.frame(2);   // off again
+            CHECK(sa.undoDepth() == depth0);
+        }
         // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
         CHECK(sta.audioEditorZoom() == 1.0);
         ra.click(w.right() + 16 - 392 + 12, w.y - 56 + 16); ra.frame(3);

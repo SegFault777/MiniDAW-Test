@@ -215,6 +215,39 @@ void Studio::drawAudioEditor(const Rect& r) {
         }
     }
 
+    // ---- beat markers: a marker is a hit that was found in the audio; dragging one moves that hit only (the parts next to it are stretched)
+    if (m_aeBeats && rg.audio && !rg.flexed()) {
+        if (m_aeMarkAudio != rg.audio.get() || m_aeMarkOff != rg.offset || m_aeMarkFrames != rg.frames || m_aeMarkSens != m_aeSens) {
+            m_aeMarks = m_s.beatMarkers(ti, ri, m_aeSens);
+            m_aeMarkAudio = rg.audio.get(); m_aeMarkOff = rg.offset; m_aeMarkFrames = rg.frames; m_aeMarkSens = m_aeSens; m_aeMarkDrag = -1;
+        }
+        const Color mk = rgb(0xff, 0x9a, 0x3c);
+        for (size_t i = 0; i < m_aeMarks.size(); ++i) {
+            const double fr = double(m_aeMarks[i]) / frames;
+            if (fr < s0 || fr > s0 + vis) continue;
+            const float x = wave.x + float((fr - s0) / vis) * wave.w;
+            const bool dragging = m_aeMarkDrag == int(i);
+            dl.rect({x, wave.y, 1.f, wave.h}, scaleAlpha(mk, dragging ? 0.25f : 0.55f));
+            const Rect hit{x - 6, wave.bottom() - 18, 12, 16};
+            const Interact it = g.interact(id("ae-bm", int(i)), hit);
+            const bool on = it.hovered || dragging;
+            dl.rect({x - 4.f, wave.bottom() - 14.f, 8.f, 10.f}, on ? mk : scaleAlpha(mk, 0.7f));
+            if (it.hovered || it.held) g.setCursor(Cursor::ResizeH);
+            if (it.pressed) m_aeMarkDrag = int(i);
+            if (dragging && it.held) {
+                const double to = std::clamp(s0 + double(it.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * frames;
+                dl.rect({float(it.mx), wave.y, 1.f, wave.h}, mk);
+                std::snprintf(b, sizeof b, "%+.0f ms", (to - double(m_aeMarks[i])) * 1000.0 / sr);
+                dl.text(float(it.mx) + 5, wave.y + 16, b, text, small);
+            }
+            if (dragging && it.released) {
+                const double to = std::clamp(s0 + double(it.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * frames;
+                if (std::fabs(to - double(m_aeMarks[i])) > 3.0 && m_s.moveBeat(ti, ri, m_aeMarks[i], core::i64(std::llround(to)), m_aeSens)) m_modelDirty = true;
+                m_aeMarkDrag = -1;
+            }
+        }
+    }
+
     // ---- the playhead; a click in the waveform moves it, a drag selects a range
     const double beats = m_s.regionBeats(rg);
     const double pos = m_s.positionBeats();
@@ -272,6 +305,20 @@ void Studio::drawAudioEditor(const Rect& r) {
         if (btn("ae-sl", "Start -", 56, true, "Move the audio under the region 10 ms earlier (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? -ms10 / 10 : -ms10);
         if (btn("ae-sr", "Start +", 56, true, "Move the audio under the region 10 ms later (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? ms10 / 10 : ms10);
         // over the editor with a selection, Delete / Backspace cut the selection (not the region): the shortcuts leave these keys alone, as in the piano roll
+        x += 12;
+        if (g.button(id("ae-beats"), Rect{x, y, 60, 24}, "Beats", m_aeBeats ? ButtonKind::Accent : ButtonKind::Normal)) { m_aeBeats = !m_aeBeats; m_aeMarkAudio = nullptr; }
+        g.tip(id("ae-beats"), tr("Show the hits found in the audio as markers. Drag a marker to move that hit only."));
+        x += 64;
+        if (m_aeBeats) {
+            std::snprintf(b, sizeof b, "%.1f", m_aeSens);
+            if (btn("ae-sm", "Sens -", 52, m_aeSens > 0.15, "Find fewer hits")) m_aeSens = std::max(0.1, std::round((m_aeSens - 0.1) * 10) / 10);
+            if (btn("ae-sp", "Sens +", 52, m_aeSens < 0.85, "Find more hits")) m_aeSens = std::min(0.9, std::round((m_aeSens + 0.1) * 10) / 10);
+            dl.text(x, y + 6, b, textDim, small);
+            x += 28;
+            if (btn("ae-groove", "Groove", 60, m_s.hasGrooveTemplate(), "Move the hits to where the groove template puts them (Make Groove Template on a MIDI region first)")) {
+                if (m_s.grooveCorrectAudio(ti, ri, m_aeSens, 1.0) > 0) m_modelDirty = true;
+            }
+        }
         if (sel && g.hovering(r)) {
             m_prFocus = true;
             if (!g.textFocused() && (g.key(KeyDelete, 0, false, true) || g.key(KeyBackspace, 0, false, true))) did = m_s.deleteRegionRange(ti, ri, a, b2);
