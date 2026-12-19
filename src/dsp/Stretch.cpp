@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 
 namespace dsp {
 
@@ -81,6 +82,90 @@ std::vector<float> flex(const float* in, size_t frames, double durationRatio, do
     const double p = std::pow(2.0, semitones / 12.0);
     std::vector<float> stretched = timeStretch(in, frames, durationRatio * p);
     return std::fabs(semitones) < 0.01 ? stretched : resample(stretched, p);
+}
+
+namespace {
+
+using cplx = std::complex<double>;
+
+/// In-place radix-2 FFT (a.size() a power of two); 'inverse' includes the 1/N.
+void fft(std::vector<cplx>& a, bool inverse) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = 2.0 * 3.14159265358979323846 / double(len) * (inverse ? 1 : -1);
+        const cplx wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            cplx w(1);
+            for (size_t k = 0; k < len / 2; ++k) {
+                const cplx u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v; a[i + k + len / 2] = u - v;
+                w *= wl;
+            }
+        }
+    }
+    if (inverse) for (cplx& c : a) c /= double(n);
+}
+
+/// The smooth spectral envelope (N/2 + 1 values) of a spectrum: the log magnitude with everything above quefrency 'lifter' removed.
+std::vector<double> cepstralEnvelope(const std::vector<cplx>& spec, int lifter) {
+    const size_t n = spec.size();
+    std::vector<cplx> c(n);
+    for (size_t k = 0; k < n; ++k) c[k] = std::log(std::abs(spec[k]) + 1e-9);
+    fft(c, true);                                        // the real cepstrum
+    for (size_t q = size_t(lifter) + 1; q + size_t(lifter) < n; ++q) c[q] = 0;   // keep 0 .. lifter and the mirrored end
+    fft(c, false);
+    std::vector<double> env(n / 2 + 1);
+    for (size_t k = 0; k <= n / 2; ++k) env[k] = std::exp(c[k].real());
+    return env;
+}
+
+}  // namespace
+
+std::vector<float> shiftPitchFormant(const float* in, size_t frames, double semitones) {
+    std::vector<float> y = flex(in, frames, 1.0, semitones);
+    y.resize(frames * 2, 0.f);
+    if (std::fabs(semitones) < 0.01 || frames < 4096) return y;
+    constexpr size_t N = 2048, H = 512;
+    constexpr int kLifter = 40;
+    std::vector<double> win(N);
+    for (size_t i = 0; i < N; ++i) win[i] = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * (double(i) + 0.5) / double(N));
+    std::vector<float> out(frames * 2, 0.f);
+    for (int c = 0; c < 2; ++c) {
+        std::vector<double> acc(frames + N, 0.0), wsum(frames + N, 0.0);
+        for (size_t pos = 0; pos < frames + N; pos += H) {
+            // frame 'pos' covers samples pos - N .. pos - 1 + ... shifted so that the first and the last samples are covered by full windows
+            const long start = long(pos) - long(N) + long(H);
+            std::vector<cplx> X(N), Y(N);
+            for (size_t i = 0; i < N; ++i) {
+                const long k = start + long(i);
+                const bool ok = k >= 0 && k < long(frames);
+                X[i] = ok ? double(in[size_t(k) * 2 + size_t(c)]) * win[i] : 0.0;
+                Y[i] = ok ? double(y[size_t(k) * 2 + size_t(c)]) * win[i] : 0.0;
+            }
+            fft(X, false); fft(Y, false);
+            const auto ex = cepstralEnvelope(X, kLifter), ey = cepstralEnvelope(Y, kLifter);
+            for (size_t k = 0; k <= N / 2; ++k) {
+                const double g = std::clamp(ex[k] / std::max(ey[k], 1e-9), 0.25, 4.0);
+                Y[k] *= g;
+                if (k > 0 && k < N / 2) Y[N - k] = std::conj(Y[k]);
+            }
+            fft(Y, true);
+            for (size_t i = 0; i < N; ++i) {
+                const long k = start + long(i);
+                if (k < 0 || k >= long(frames)) continue;
+                acc[size_t(k)] += Y[i].real() * win[i];
+                wsum[size_t(k)] += win[i] * win[i];
+            }
+        }
+        for (size_t i = 0; i < frames; ++i) out[i * 2 + size_t(c)] = wsum[i] > 1e-6 ? float(acc[i] / wsum[i]) : y[i * 2 + size_t(c)];
+    }
+    return out;
 }
 
 }  // namespace dsp

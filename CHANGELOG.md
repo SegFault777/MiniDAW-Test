@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip8: formant-keeping pitch shift)
+- **Formants** (`dsp::shiftPitchFormant` in `src/dsp/Stretch.cpp`; **Formants** toggle in the Pitch view): Tune and the **-1 st / +1 st** buttons can keep the colour of the voice. The part is shifted as before (`flex`), then every frame of the result is given the spectral envelope of the same moment of the original: STFT 2048 / hop 512, cepstral smoothing (40 coefficients) of both spectra, the ratio limited to +-12 dB, overlap-add. `Session::shiftPitchRange` and `tunePitchRange` got a `keepFormants` argument (default false). It is off by default because it has not been listened to, and it is slower.
+- On a synthetic vowel (150 Hz, formant at 800 Hz) a plain shift of +5 semitones moves the formant to 1067 Hz, the formant-keeping shift to 843 Hz; -4 semitones: 640 Hz against 745 Hz. It is a correction of the envelope, not a perfect one: expect a few percent to 20 % of the formant to follow the pitch, and a level change of a few dB.
+- Tests: `testV015Formants` (the vowel above for +5 and -4, pitch within 15 cents, level within 6 dB, short input, through `shiftPitchRange` with and without `keepFormants`; ASan/UBSan clean) and the Formants toggle and a shift with it in the Vulkan UI test.
+
 ### Added (wip7: scales, vibrato)
 - **Tune into a scale** (`Session::tunePitchRange(..., scaleMask, root)`): the **Scale** button of the Pitch view cycles Chromatic / Major / Minor / Major Pentatonic / Minor Pentatonic and **Key** the root; **Tune** then moves every note to the nearest note that the scale allows (0xFFF = every semitone, 0xAB5 = major, 0x5AD = natural minor).
 - **Vibrato** (`Session::flattenVibrato`, the **Vibrato** button): takes the vibrato out of the notes in the selection (or of the whole region). The deviation of the pitch from the median of its note is followed frame by frame and the note is played back a little slower where it is too high and faster where it is too low (variable-rate resampling with Catmull-Rom interpolation); a vibrato has no mean, so the read position drifts by a millisecond at most. Length, loudness and the pitch of the note stay; 10 ms at both ends are blended with the original.

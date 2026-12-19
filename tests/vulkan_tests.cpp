@@ -1155,10 +1155,21 @@ int main(int argc, char** argv) {
                 ra.shot("/tmp/vk_audioedit_scale.ppm");
                 ra.click(w.x + 154, by); ra.frame(3);                                       // Tune into C# major
                 ra.shot("/tmp/vk_audioedit_scale_tune.ppm");
-                ra.click(w.x + 603, by); ra.frame(3);                                       // Vibrato
+                ra.click(w.x + 683, by); ra.frame(3);                                       // Vibrato
                 ra.shot("/tmp/vk_audioedit_vibrato.ppm");
                 while (sa.undoDepth() > depth0) sa.undo();
                 CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+                // formants: the toggle, then a semitone shift and Tune go through the formant-keeping shifter
+                ra.click(w.x + 610, by); ra.frame(2);
+                CHECK(sta.audioEditorFormants());
+                ra.shot("/tmp/vk_audioedit_formants.ppm");
+                ra.click(w.x + 266, by); ra.frame(4);                                       // +1 st with formants
+                CHECK(sa.undoDepth() == depth0 + 1 && sa.snapshot()[0].regions[0].audio != q0.audio && sa.snapshot()[0].regions[0].frames == q0.frames);
+                ra.shot("/tmp/vk_audioedit_formants_shift.ppm");
+                while (sa.undoDepth() > depth0) sa.undo();
+                CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+                ra.click(w.x + 610, by); ra.frame(2);
+                CHECK(!sta.audioEditorFormants());
                 ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1);   // round to Chromatic again
                 CHECK(sta.audioEditorScale() == 0);
                 const int tracks0 = sa.trackCount();

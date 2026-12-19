@@ -354,9 +354,9 @@ void Studio::drawAudioEditor(const Rect& r) {
             static const struct { const char* name; unsigned mask; } kScales[] = {{"Chromatic", 0xFFF}, {"Major", 0xAB5}, {"Minor", 0x5AD}, {"Major Pent.", 0x295}, {"Minor Pent.", 0x4A9}};
             static const char* kKeys[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
             m_aeScale = std::clamp(m_aeScale, 0, 4); m_aeRoot = std::clamp(m_aeRoot, 0, 11);
-            if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest note of the scale")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0, kScales[m_aeScale].mask, m_aeRoot) > 0;
-            if (btn("ae-pdn", "-1 st", 52, sel, "Lower the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? -0.1 : -1.0);
-            if (btn("ae-pup", "+1 st", 52, sel, "Raise the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? 0.1 : 1.0);
+            if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest note of the scale")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0, kScales[m_aeScale].mask, m_aeRoot, m_aeFormants) > 0;
+            if (btn("ae-pdn", "-1 st", 52, sel, "Lower the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? -0.1 : -1.0, m_aeFormants);
+            if (btn("ae-pup", "+1 st", 52, sel, "Raise the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? 0.1 : 1.0, m_aeFormants);
             if (btn("ae-tomidi", "To MIDI", 64, !m_aeNotes.empty(), "Write the sung notes as MIDI notes on a new track (legato notes and vibrato are handled)")) {
                 if (m_s.convertVocalToMidi(ti, ri) > 0) { pd = true; m_aeNoteAudio = nullptr; }
             }
@@ -365,6 +365,9 @@ void Studio::drawAudioEditor(const Rect& r) {
                 if (btn("ae-scale", sl.c_str(), 130, true, "The scale that Tune moves the notes into (click: the next one)")) m_aeScale = (m_aeScale + 1) % 5;
                 const std::string kl = std::string(tr("Key")) + ": " + kKeys[m_aeRoot];
                 if (btn("ae-key", kl.c_str(), 70, m_aeScale != 0, "The key of the scale (click: a semitone higher)")) m_aeRoot = (m_aeRoot + 1) % 12;
+                if (g.button(id("ae-form"), Rect{x, y, 76, 24}, "Formants", m_aeFormants ? ButtonKind::Accent : ButtonKind::Normal)) m_aeFormants = !m_aeFormants;
+                g.tip(id("ae-form"), tr("Keep the colour of the voice when Tune or the semitone buttons change the pitch (slower; a large shift sounds more natural)"));
+                x += 80;
                 if (btn("ae-vib", "Vibrato", 62, !m_aeNotes.empty(), "Take the vibrato out of the notes in the selection (or in the whole region); the pitch of each note stays")) pd = m_s.flattenVibrato(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0) > 0;
             }
             if (pd) m_modelDirty = true;

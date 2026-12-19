@@ -138,6 +138,7 @@ public:
     Rect arrangementRect() const { return m_rArr; }
     Rect dockRect() const { return m_rDock; }
     double audioEditorZoom() const { return m_aeZoom; }
+    bool audioEditorFormants() const { return m_aeFormants; }
     int audioEditorScale() const { return m_aeScale; }
     int audioEditorRoot() const { return m_aeRoot; }
     const std::vector<dsp::PitchSegment>& audioEditorNotes() const { return m_aeNotes; }
@@ -319,6 +320,7 @@ private:
     std::vector<core::i64> m_aeMarks;         // the markers as found (frames from the start of the region); recomputed when the audio or the sensitivity changes
     const void* m_aeMarkAudio = nullptr; core::i64 m_aeMarkOff = -1, m_aeMarkFrames = -1; double m_aeMarkSens = -1;
     int m_aeScale = 0, m_aeRoot = 0;          // the scale and the key that Tune uses in the pitch view of the audio editor
+    bool m_aeFormants = false;                // Tune and the semitone buttons keep the formants (the colour of the voice)
     bool m_aePitch = false;                   // show the sung notes of the region (pitch view) in the audio editor
     std::vector<dsp::PitchSegment> m_aeNotes; // the notes as found; recomputed when the audio changes
     const void* m_aeNoteAudio = nullptr; core::i64 m_aeNoteOff = -1, m_aeNoteFrames = -1;

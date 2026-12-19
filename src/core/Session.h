@@ -253,9 +253,9 @@ public:
     int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
     // ---- vocal pitch (v0.15; Pitch15.cpp). Positions are frames from the start of the region.
     std::vector<dsp::PitchSegment> pitchNotes(int t, int r) const;                     // the sung notes found in the region (empty: none / not an audio region)
-    bool shiftPitchRange(int t, int r, i64 a, i64 b, double semitones);                 // moves the pitch of [a, b) by 'semitones' (fractions are cents / 100); the length stays
+    bool shiftPitchRange(int t, int r, i64 a, i64 b, double semitones, bool keepFormants = false);                 // moves the pitch of [a, b) by 'semitones' (fractions are cents / 100); the length stays
     /// 'scaleMask': bit k = the note k semitones above 'root' is allowed (0xFFF = every semitone, 0xAB5 = major, 0x5AD = natural minor)
-    int tunePitchRange(int t, int r, i64 a, i64 b, double strength = 1.0, unsigned scaleMask = 0xFFF, int root = 0);
+    int tunePitchRange(int t, int r, i64 a, i64 b, double strength = 1.0, unsigned scaleMask = 0xFFF, int root = 0, bool keepFormants = false);
     /// Takes the vibrato out of the notes that touch [a, b): 'amount' 1 = the pitch of the note is as steady as its median, 0 = nothing changes. Returns how many notes changed.
     int flattenVibrato(int t, int r, i64 a, i64 b, double amount = 1.0);
     // One voice or instrument to MIDI on a new track. Unlike convertMelodyToMidi it does not need an attack for every note: a change of pitch

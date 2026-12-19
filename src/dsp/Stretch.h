@@ -17,4 +17,9 @@ std::vector<float> resample(const std::vector<float>& in, double rate);
 /// without changing the duration any further.
 std::vector<float> flex(const float* in, size_t frames, double durationRatio, double semitones);
 
+/// Like flex(durationRatio 1) but the formants (the spectral envelope, the "colour" of a voice) stay where they were: after the shift every
+/// frame of the result gets the envelope of the same moment of the input (cepstral smoothing, at most +-12 dB of correction). Works on a
+/// whole note or phrase, not on pieces shorter than a few thousand frames.
+std::vector<float> shiftPitchFormant(const float* in, size_t frames, double semitones);
+
 }  // namespace dsp

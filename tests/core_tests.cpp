@@ -26,6 +26,7 @@
 #include "../src/core/Json.h"
 #include "../src/core/Internal.h"
 #include "../src/core/Session.h"
+#include "../src/dsp/Stretch.h"
 #include "../src/core/Zip.h"
 #include "../src/dsp/Instruments.h"
 #include "../src/core/Denormals.h"
@@ -3308,10 +3309,85 @@ static void testV015ScaleAndVibrato() {
     }
 }
 
+// v0.15: pitch shift that keeps the formants
+static void testV015Formants() {
+    // a vowel: harmonics of 150 Hz under a formant at 800 Hz (and a weak one at 2500 Hz)
+    const double f0 = 150;
+    const size_t n = size_t(kSampleRate);
+    std::vector<float> in(n * 2);
+    for (size_t i = 0; i < n; ++i) {
+        double v = 0;
+        for (int k = 1; k * f0 < 8000; ++k) {
+            const double f = k * f0;
+            v += (std::exp(-0.5 * std::pow((f - 800) / 150, 2)) + 0.3 * std::exp(-0.5 * std::pow((f - 2500) / 250, 2)) + 0.01) * std::sin(2 * 3.14159265358979 * f * double(i) / kSampleRate);
+        }
+        in[2 * i] = in[2 * i + 1] = float(0.1 * v);
+    }
+    // where the energy of the harmonics between 300 Hz and 1.7 kHz is centred (Hz), measured at the harmonics of 'pitch'
+    auto centroid = [&](const std::vector<float>& pcm, double pitch) {
+        const size_t a = pcm.size() / 8, b = pcm.size() / 8 * 3;
+        double num = 0, den = 0;
+        for (int k = 1; k * pitch < 1700; ++k) {
+            const double f = k * pitch;
+            if (f < 300) continue;
+            double re = 0, im = 0;
+            for (size_t i = a; i < b; ++i) { const double ph = 2 * 3.14159265358979 * f * double(i) / kSampleRate; re += pcm[2 * i] * std::cos(ph); im += pcm[2 * i] * std::sin(ph); }
+            num += (re * re + im * im) * f; den += re * re + im * im;
+        }
+        return num / den;
+    };
+    CHECK(std::fabs(centroid(in, f0) - 800) < 20);
+    for (double sh : {5.0, -4.0}) {
+        const double al = std::pow(2.0, sh / 12);
+        std::vector<float> plain = dsp::flex(in.data(), n, 1.0, sh);
+        plain.resize(n * 2);
+        const std::vector<float> kept = dsp::shiftPitchFormant(in.data(), n, sh);
+        CHECK(kept.size() == n * 2);
+        const double cp = centroid(plain, f0 * al), ck = centroid(kept, f0 * al);
+        CHECK(std::fabs(cp - 800) > 0.18 * 800);          // the plain shift moves the formant with the pitch
+        CHECK(std::fabs(ck - 800) < 0.12 * 800);          // the formant stays near 800 Hz
+        double e0 = 0, e1 = 0;
+        for (size_t i = n / 4; i < n * 3 / 4; ++i) { e0 += double(in[2 * i]) * in[2 * i]; e1 += double(kept[2 * i]) * kept[2 * i]; }
+        CHECK(std::fabs(10 * std::log10(e1 / e0)) < 6.0);
+        // the pitch is the one that was asked for
+        const auto fr = dsp::trackPitch(kept.data(), n);
+        std::vector<double> m;
+        for (const auto& f : fr) if (f.midi > 0) m.push_back(f.midi);
+        std::sort(m.begin(), m.end());
+        CHECK(m.size() > 20 && std::fabs(m[m.size() / 2] - (69 + 12 * std::log2(f0 * al / 440.0))) < 0.15);
+    }
+    CHECK(dsp::shiftPitchFormant(in.data(), n, 0.0) .size() == n * 2);   // nothing to do: the input as it is (through flex)
+    CHECK(dsp::shiftPitchFormant(in.data(), 100, 3.0).size() == 200);    // too short for the correction: the plain shift
+    // the same through the Session: shiftPitchRange / tunePitchRange with keepFormants
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(120);
+    std::vector<float> lead(size_t(0.2 * kSampleRate) * 2, 0.f), pcm = lead;
+    for (size_t i = 0; i < n; ++i) { const float env = float(std::min(1.0, std::min(double(i), double(n - i)) / 2000.0)); pcm.push_back(in[2 * i] * env); pcm.push_back(in[2 * i] * env); }
+    std::string err;
+    CHECK(writeWavFile(tmpDir() + "/vowel.wav", pcm, &err));
+    s.importAudio(tmpDir() + "/vowel.wav", -1, 0);
+    int t = -1;
+    for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    const Region r0 = s.snapshot()[size_t(t)].regions[0];
+    CHECK(s.shiftPitchRange(t, 0, i64(0.3 * kSampleRate), i64(1.1 * kSampleRate), 5.0, true));
+    const Region r1 = s.snapshot()[size_t(t)].regions[0];
+    CHECK(r1.frames == r0.frames && r1.audio != r0.audio);
+    std::vector<float> mid(r1.audio->pcm.begin() + long(0.5 * kSampleRate) * 2, r1.audio->pcm.begin() + long(0.5 * kSampleRate) * 2 + long(0.5 * kSampleRate) * 2);
+    const double ck = centroid(mid, f0 * std::pow(2.0, 5.0 / 12));
+    CHECK(std::fabs(ck - 800) < 0.14 * 800);
+    s.undo();
+    CHECK(s.shiftPitchRange(t, 0, i64(0.3 * kSampleRate), i64(1.1 * kSampleRate), 5.0, false));
+    std::vector<float> mid2(s.snapshot()[size_t(t)].regions[0].audio->pcm.begin() + long(0.5 * kSampleRate) * 2, s.snapshot()[size_t(t)].regions[0].audio->pcm.begin() + long(0.5 * kSampleRate) * 4);
+    CHECK(std::fabs(centroid(mid2, f0 * std::pow(2.0, 5.0 / 12)) - 800) > 0.18 * 800);
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants();
     std::printf("core fails=%d\n", fails);
     return fails;
 }
