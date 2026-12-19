@@ -79,7 +79,7 @@ void Studio::drawAudioEditor(const Rect& r) {
 
     // ---- layout
     const Rect ruler{r.x + 16, r.y + 38, r.w - 32, 16};
-    const Rect wave{r.x + 16, ruler.bottom() + 2, r.w - 32, std::max(40.f, r.bottom() - ruler.bottom() - 42)};
+    const Rect wave{r.x + 16, ruler.bottom() + 2, r.w - 32, std::max(40.f, r.bottom() - ruler.bottom() - 70)};
     m_aeWave = wave;
     if (wave.w < 80 || wave.h < 40) return;
     // ---- zoom and scroll: m_aeScroll is the part of the region (0..1) at the left edge, 1 / m_aeZoom of it is visible
@@ -320,7 +320,7 @@ void Studio::drawAudioEditor(const Rect& r) {
     {
         const bool sel = m_aeSelB > m_aeSelA && m_aeSelA >= 0;
         const core::i64 a = m_aeSelA, b2 = m_aeSelB;
-        const float y = wave.bottom() + 3;
+        float y = wave.bottom() + 3;
         float x = wave.x;
         auto btn = [&](const char* name, const char* label, float w, bool enabled, const char* tip) {
             const Rect q{x, y, w, 24};
@@ -341,7 +341,7 @@ void Studio::drawAudioEditor(const Rect& r) {
         if (btn("ae-sl", "Start -", 56, true, "Move the audio under the region 10 ms earlier (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? -ms10 / 10 : -ms10);
         if (btn("ae-sr", "Start +", 56, true, "Move the audio under the region 10 ms later (Shift: 1 ms). The region stays where it is")) m_s.slipRegionAudio(ti, ri, g.shift() ? ms10 / 10 : ms10);
         // over the editor with a selection, Delete / Backspace cut the selection (not the region): the shortcuts leave these keys alone, as in the piano roll
-        x += 12;
+        x = wave.x; y = wave.bottom() + 31;   // the second row: Beats and Pitch with their tools
         if (g.button(id("ae-beats"), Rect{x, y, 60, 24}, "Beats", m_aeBeats ? ButtonKind::Accent : ButtonKind::Normal)) { m_aeBeats = !m_aeBeats; m_aeMarkAudio = nullptr; if (m_aeBeats) m_aePitch = false; }
         g.tip(id("ae-beats"), tr("Show the hits found in the audio as markers. Drag a marker to move that hit only."));
         x += 64;
@@ -351,11 +351,21 @@ void Studio::drawAudioEditor(const Rect& r) {
         if (m_aePitch) {
             const core::i64 all = rg.frames;
             bool pd = false;   // the selection stays after a pitch edit, so that it can be moved again
-            if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest semitone")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0) > 0;
+            static const struct { const char* name; unsigned mask; } kScales[] = {{"Chromatic", 0xFFF}, {"Major", 0xAB5}, {"Minor", 0x5AD}, {"Major Pent.", 0x295}, {"Minor Pent.", 0x4A9}};
+            static const char* kKeys[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+            m_aeScale = std::clamp(m_aeScale, 0, 4); m_aeRoot = std::clamp(m_aeRoot, 0, 11);
+            if (btn("ae-tune", "Tune", 52, !m_aeNotes.empty(), "Move the notes in the selection (or in the whole region) to the nearest note of the scale")) pd = m_s.tunePitchRange(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0, kScales[m_aeScale].mask, m_aeRoot) > 0;
             if (btn("ae-pdn", "-1 st", 52, sel, "Lower the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? -0.1 : -1.0);
             if (btn("ae-pup", "+1 st", 52, sel, "Raise the selection by a semitone (Shift: 10 cents)")) pd = m_s.shiftPitchRange(ti, ri, a, b2, g.shift() ? 0.1 : 1.0);
             if (btn("ae-tomidi", "To MIDI", 64, !m_aeNotes.empty(), "Write the sung notes as MIDI notes on a new track (legato notes and vibrato are handled)")) {
                 if (m_s.convertVocalToMidi(ti, ri) > 0) { pd = true; m_aeNoteAudio = nullptr; }
+            }
+            {
+                const std::string sl = std::string(tr("Scale")) + ": " + tr(kScales[m_aeScale].name);
+                if (btn("ae-scale", sl.c_str(), 130, true, "The scale that Tune moves the notes into (click: the next one)")) m_aeScale = (m_aeScale + 1) % 5;
+                const std::string kl = std::string(tr("Key")) + ": " + kKeys[m_aeRoot];
+                if (btn("ae-key", kl.c_str(), 70, m_aeScale != 0, "The key of the scale (click: a semitone higher)")) m_aeRoot = (m_aeRoot + 1) % 12;
+                if (btn("ae-vib", "Vibrato", 62, !m_aeNotes.empty(), "Take the vibrato out of the notes in the selection (or in the whole region); the pitch of each note stays")) pd = m_s.flattenVibrato(ti, ri, sel ? a : 0, sel ? b2 : all, 1.0) > 0;
             }
             if (pd) m_modelDirty = true;
         }
@@ -375,7 +385,7 @@ void Studio::drawAudioEditor(const Rect& r) {
         }
         if (did) { m_aeSelA = m_aeSelB = -1; m_modelDirty = true; }
     }
-    dl.textIn({wave.x, wave.bottom() + 29, wave.w, 12}, tr("Drag the round handles to set the fades, the square one for the gain. Click the waveform to move the playhead, drag to select a part. Ctrl + wheel zooms, the wheel scrolls."), textMute, small);
+    dl.textIn({wave.x, wave.bottom() + 57, wave.w, 12}, tr("Drag the round handles to set the fades, the square one for the gain. Click the waveform to move the playhead, drag to select a part. Ctrl + wheel zooms, the wheel scrolls."), textMute, small);
 }
 
 // --------------------------------------------------------------------------------------------------------- piano roll

@@ -187,18 +187,45 @@ std::vector<PitchFrame> trackPitch(const float* in, size_t frames, size_t hop) {
 }
 
 std::vector<PitchSegment> segmentPitch(const std::vector<PitchFrame>& fr, size_t hop, double split, size_t minFrames) {
+    // A note ends when the pitch has left the average of the last ~270 ms by more than 'split' for four frames in a row, so that the swing of a
+    // vibrato (up to a semitone from top to bottom) does not cut a note into pieces but a new note does. The new note begins at the first frame
+    // that left.
     std::vector<PitchSegment> out;
-    std::vector<double> cur;   // the pitches of the note that is being collected
+    std::vector<double> cur;
+    std::vector<const PitchFrame*> pend;
     size_t start = 0, last = 0;
     auto median = [](std::vector<double> v) { std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; };
     auto close = [&]() {
         if (!cur.empty() && last + hop - start >= minFrames) { PitchSegment sg; sg.start = start; sg.end = last + hop; sg.midi = median(cur); out.push_back(sg); }
-        cur.clear();
+        cur.clear(); pend.clear();
+    };
+    auto reference = [&]() {
+        const size_t n = std::min<size_t>(24, cur.size());
+        double sum = 0;
+        for (size_t i = cur.size() - n; i < cur.size(); ++i) sum += cur[i];
+        return sum / double(n);
     };
     for (const PitchFrame& f : fr) {
         if (f.midi <= 0) { close(); continue; }
-        if (!cur.empty() && (f.frame > last + hop * 2 || std::fabs(f.midi - median(cur)) > split)) close();
-        if (cur.empty()) start = f.frame - hop / 2;
+        if (!cur.empty() && f.frame > last + hop * 2) close();
+        if (cur.empty()) { start = f.frame - hop / 2; cur.push_back(f.midi); last = f.frame; continue; }
+        if (std::fabs(f.midi - reference()) > split) {
+            pend.push_back(&f);
+            if (pend.size() >= 4) {
+                // four frames away: a new note, which began at the first of them
+                const size_t firstAway = pend.front()->frame;
+                last = pend.front()->frame - hop;   // the old note ended before it
+                const std::vector<const PitchFrame*> moved = pend;
+                pend.clear();
+                if (!cur.empty() && last + hop - start >= minFrames) { PitchSegment sg; sg.start = start; sg.end = last + hop; sg.midi = median(cur); out.push_back(sg); }
+                cur.clear();
+                start = firstAway - hop / 2;
+                for (const PitchFrame* q : moved) { cur.push_back(q->midi); last = q->frame; }
+            }
+            continue;
+        }
+        for (const PitchFrame* q : pend) cur.push_back(q->midi);   // a short excursion: part of the note
+        pend.clear();
         cur.push_back(f.midi);
         last = f.frame;
     }

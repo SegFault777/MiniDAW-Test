@@ -1101,8 +1101,8 @@ int main(int argc, char** argv) {
         {
             const core::Region q0 = sa.snapshot()[0].regions[0];
             const std::size_t depth0 = sa.undoDepth();
-            const float by = w.bottom() + 15;
-            ra.click(w.x + 618, by); ra.frame(2);
+            const float by = w.bottom() + 43;   // the second row of the toolbar
+            ra.click(w.x + 30, by); ra.frame(2);
             const auto marks = sta.audioEditorMarks();
             CHECK(marks.size() >= 3);
             ra.shot("/tmp/vk_audioedit_beats.ppm");
@@ -1119,16 +1119,16 @@ int main(int argc, char** argv) {
                 sa.undo();
                 CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
             }
-            ra.click(w.x + 618, by); ra.frame(2);   // off again
+            ra.click(w.x + 30, by); ra.frame(2);   // off again
             CHECK(sa.undoDepth() == depth0);
         }
         // pitch view: the Pitch button shows the sung notes; the buttons shift or tune the selection
         {
             const core::Region q0 = sa.snapshot()[0].regions[0];
             const std::size_t depth0 = sa.undoDepth();
-            const float by = w.bottom() + 15, wy = w.y + 60;
+            const float by = w.bottom() + 43, wy = w.y + 60;   // the second row of the toolbar
             bool pitchOn = true;
-            ra.click(w.x + 682, by); ra.frame(2);
+            ra.click(w.x + 94, by); ra.frame(2);
             CHECK(!sta.audioEditorNotes().empty());
             ra.shot("/tmp/vk_audioedit_pitch.ppm");
             const auto notes = sta.audioEditorNotes();
@@ -1139,25 +1139,39 @@ int main(int argc, char** argv) {
                 ra.up(xb - 2, wy); ra.frame(2);
                 core::i64 pa = 0, pb = 0;
                 CHECK(sta.audioEditorSelection(pa, pb));
-                ra.click(w.x + 854, by); ra.frame(3);                                       // +1 st
+                ra.click(w.x + 266, by); ra.frame(3);                                       // +1 st
                 CHECK(sa.undoDepth() == depth0 + 1 && sa.snapshot()[0].regions[0].audio != q0.audio && sa.snapshot()[0].regions[0].frames == q0.frames);
                 CHECK(sta.audioEditorSelection(pa, pb));                                    // the selection stays
                 ra.shot("/tmp/vk_audioedit_pitch_shift.ppm");
-                ra.click(w.x + 742, by); ra.frame(3);                                       // Tune the selection
+                ra.click(w.x + 154, by); ra.frame(3);                                       // Tune the selection
                 ra.shot("/tmp/vk_audioedit_pitch_tune.ppm");
                 while (sa.undoDepth() > depth0) sa.undo();
                 CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+                // scale and key for Tune, and taking out the vibrato
+                ra.click(w.x + 429, by); ra.frame(2);
+                CHECK(sta.audioEditorScale() == 1);
+                ra.click(w.x + 533, by); ra.frame(2);
+                CHECK(sta.audioEditorRoot() == 1);
+                ra.shot("/tmp/vk_audioedit_scale.ppm");
+                ra.click(w.x + 154, by); ra.frame(3);                                       // Tune into C# major
+                ra.shot("/tmp/vk_audioedit_scale_tune.ppm");
+                ra.click(w.x + 603, by); ra.frame(3);                                       // Vibrato
+                ra.shot("/tmp/vk_audioedit_vibrato.ppm");
+                while (sa.undoDepth() > depth0) sa.undo();
+                CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
+                ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1); ra.click(w.x + 429, by); ra.frame(1);   // round to Chromatic again
+                CHECK(sta.audioEditorScale() == 0);
                 const int tracks0 = sa.trackCount();
                 ra.shot("/tmp/vk_audioedit_pitch_premidi.ppm");
-                ra.click(w.x + 916, by); ra.frame(3);                                       // To MIDI: a new track with the notes
+                ra.click(w.x + 328, by); ra.frame(3);                                       // To MIDI: a new track with the notes
                 CHECK(sa.trackCount() == tracks0 + 1 && sa.snapshot().back().regions[0].midi && !sa.snapshot().back().regions[0].notes.empty());
                 ra.shot("/tmp/vk_audioedit_pitch_midi.ppm");
-                ra.click(w.x + 682, by); ra.frame(2); pitchOn = false;                      // Pitch off: the arranger shows the new track
+                ra.click(w.x + 94, by); ra.frame(2); pitchOn = false;                      // Pitch off: the arranger shows the new track
                 ra.shot("/tmp/vk_audioedit_pitch_midi_arr.ppm");
                 sa.undo();
                 CHECK(sa.trackCount() == tracks0);
             }
-            if (pitchOn) { ra.click(w.x + 682, by); ra.frame(2); }   // off again
+            if (pitchOn) { ra.click(w.x + 94, by); ra.frame(2); }   // off again
         }
         // zoom: the + button doubles it, and a drag then moves the fade half as far per pixel
         CHECK(sta.audioEditorZoom() == 1.0);

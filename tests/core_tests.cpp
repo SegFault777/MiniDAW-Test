@@ -3216,10 +3216,102 @@ static void testV015VocalToMidi() {
     }
 }
 
+// v0.15: Tune to a scale, and taking the vibrato out of notes
+static void testV015ScaleAndVibrato() {
+    auto note = [](double midi, double vib, double seconds, double cents0 = 0) {
+        std::vector<float> pcm;
+        double ph = 0;
+        for (size_t i = 0; i < size_t(seconds * kSampleRate); ++i) {
+            const double st = midi + cents0 + vib * std::sin(2 * 3.14159265 * 5.5 * double(i) / kSampleRate);
+            ph += 2 * 3.14159265 * 440.0 * std::pow(2.0, (st - 69.0) / 12.0) / kSampleRate;
+            const float env = float(std::min(1.0, std::min(double(i), double(size_t(seconds * kSampleRate) - i)) / 2000.0));
+            const float v = env * 0.4f * (std::sin(float(ph)) + 0.3f * std::sin(2 * float(ph)));
+            pcm.push_back(v); pcm.push_back(v);
+        }
+        return pcm;
+    };
+    auto load = [](Session& s, std::vector<float> pcm, const char* name) -> int {
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        std::vector<float> lead(size_t(0.2 * kSampleRate) * 2, 0.f);
+        pcm.insert(pcm.begin(), lead.begin(), lead.end());
+        const std::string f = tmpDir() + "/" + name;
+        std::string err;
+        if (!writeWavFile(f, pcm, &err)) return -1;
+        s.importAudio(f, -1, 0);
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) return i;
+        return -1;
+    };
+    {   // scales: C#4 + 30 cents is 0.7 from D (62) and 1.3 from C (60): chromatic -> 61, C major -> 62; D# + 40 cents -> E in C major, D# chromatic
+        Session s;
+        int t = load(s, note(61, 0, 1.0, 0.3), "scale_a.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        CHECK(s.tunePitchRange(t, 0, 0, 100000000, 1.0, 0xAB5, 0) == 1);   // C major
+        auto n = s.pitchNotes(t, 0);
+        CHECK(n.size() == 1 && std::fabs(n[0].midi - 62.0) < 0.12);
+        s.undo();
+        CHECK(s.tunePitchRange(t, 0, 0, 100000000, 1.0) == 1);              // chromatic
+        n = s.pitchNotes(t, 0);
+        CHECK(n.size() == 1 && std::fabs(n[0].midi - 61.0) < 0.12);
+        s.undo();
+        // a minor pentatonic on A (A C D E G): C#4 + 30 cents -> C (60, 1.3) or D (62, 0.7): D
+        CHECK(s.tunePitchRange(t, 0, 0, 100000000, 1.0, 0x4A9, 9) == 1);
+        n = s.pitchNotes(t, 0);
+        CHECK(n.size() == 1 && std::fabs(n[0].midi - 62.0) < 0.12);
+        s.undo();
+        CHECK(s.tunePitchRange(t, 0, 0, 100000000, 1.0, 0, 0) == 0);        // an empty scale allows nothing
+        Session q;
+        t = load(q, note(63, 0, 1.0, 0.4), "scale_b.wav");
+        if (t >= 0) {
+            CHECK(q.tunePitchRange(t, 0, 0, 100000000, 1.0, 0xAB5, 0) == 1);   // 63.4: E (64) is the nearest note of C major
+            const auto m = q.pitchNotes(t, 0);
+            CHECK(m.size() == 1 && std::fabs(m[0].midi - 64.0) < 0.12);
+        }
+    }
+    {   // vibrato of +- 50 cents at 5.5 Hz on a note: flatten it
+        Session s;
+        const int t = load(s, note(60, 0.5, 1.5), "vibrato.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        auto spread = [&](Session& x) {   // the standard deviation of the pitch of the frames (in semitones)
+            const Region r = x.snapshot()[size_t(t)].regions[0];
+            const auto fr = dsp::trackPitch(r.audio->pcm.data() + r.offset * 2, size_t(r.frames));
+            double sum = 0, sum2 = 0; int k = 0;
+            for (const auto& f : fr) if (f.midi > 0 && f.frame > 12000 && f.frame < 60000) { sum += f.midi; sum2 += f.midi * f.midi; ++k; }
+            return k > 8 ? std::sqrt(std::max(0.0, sum2 / k - (sum / k) * (sum / k))) : -1.0;
+        };
+        const Region r0 = s.snapshot()[size_t(t)].regions[0];
+        const double before = spread(s);
+        CHECK(before > 0.25);   // 0.5 * 0.707
+        const std::size_t d = s.undoDepth();
+        CHECK(s.flattenVibrato(t, 0, 0, 100000000, 1.0) == 1);
+        CHECK(s.undoDepth() == d + 1);
+        const Region r1 = s.snapshot()[size_t(t)].regions[0];
+        CHECK(r1.frames == r0.frames && r1.audio != r0.audio);
+        const double after = spread(s);
+        CHECK(after >= 0 && after < 0.4 * before);
+        const auto n = s.pitchNotes(t, 0);
+        CHECK(n.size() == 1 && std::fabs(n[0].midi - 60.0) < 0.12);   // the note itself stays where it was
+        // the level does not change by more than 1.5 dB in the middle of the note
+        double e0 = 0, e1 = 0;
+        for (i64 i = 15000; i < 55000; ++i) { e0 += double(r0.audio->pcm[size_t(2 * i)]) * r0.audio->pcm[size_t(2 * i)]; e1 += double(r1.audio->pcm[size_t(2 * i)]) * r1.audio->pcm[size_t(2 * i)]; }
+        CHECK(std::fabs(10 * std::log10(e1 / e0)) < 1.5);
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == r0.audio);
+        CHECK(s.flattenVibrato(t, 0, 0, 100000000, 0.5) == 1);
+        const double half = spread(s);
+        CHECK(half < 0.75 * before && half > 0.25 * before);
+        s.undo();
+        CHECK(s.flattenVibrato(t, 0, 0, 100000000, 0.0) == 0 && s.flattenVibrato(99, 0, 0, 100, 1.0) == 0 && s.flattenVibrato(t, 4, 0, 100, 1.0) == 0);
+        CHECK(s.flattenVibrato(t, 0, 0, 1000, 1.0) == 0);   // no note in the first 1000 frames
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

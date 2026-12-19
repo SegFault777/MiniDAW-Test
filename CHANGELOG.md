@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip7: scales, vibrato)
+- **Tune into a scale** (`Session::tunePitchRange(..., scaleMask, root)`): the **Scale** button of the Pitch view cycles Chromatic / Major / Minor / Major Pentatonic / Minor Pentatonic and **Key** the root; **Tune** then moves every note to the nearest note that the scale allows (0xFFF = every semitone, 0xAB5 = major, 0x5AD = natural minor).
+- **Vibrato** (`Session::flattenVibrato`, the **Vibrato** button): takes the vibrato out of the notes in the selection (or of the whole region). The deviation of the pitch from the median of its note is followed frame by frame and the note is played back a little slower where it is too high and faster where it is too low (variable-rate resampling with Catmull-Rom interpolation); a vibrato has no mean, so the read position drifts by a millisecond at most. Length, loudness and the pitch of the note stay; 10 ms at both ends are blended with the original.
+- **Changed**: `dsp::segmentPitch` no longer cuts a note when a wide vibrato (up to a semitone from top to bottom) swings: a note ends when the pitch has left the average of the last ~270 ms by more than the split value for four frames in a row, and the new note begins at the first of them. This also makes Convert Vocal to MIDI and Tune more reliable for singers with a strong vibrato.
+- The toolbar under the waveform has two rows now (editing; Beats / Pitch with their tools), the buttons no longer run under the inspector.
+- Tests: `testV015ScaleAndVibrato` (C# + 30 cents goes to D in C major and to C# chromatic, A minor pentatonic, an empty scale; a +-50 cent vibrato goes from 0.32 to below 40 % of that, half amount about half, the note stays at 60.0 +- 0.12, level within 1.5 dB, undo) and the Scale / Key / Vibrato clicks in the Vulkan UI test.
+
 ### Added (wip6: vocal to MIDI)
 - **Convert Vocal to MIDI** (`Session::convertVocalToMidi`, `src/core/Pitch15.cpp`; Region menu and the **To MIDI** button of the Pitch view): one voice or instrument becomes MIDI notes on a new track, built from the pitch notes of wip5. Unlike Convert Melody to MIDI (v0.14, which needs an attack for every note) a change of pitch starts a new note, so **legato singing** works; vibrato stays inside one note; two notes of the same pitch with a gap under 50 ms become one; velocity follows the level of each note. Pitches are rounded to the nearest semitone (24 .. 108). One undo step.
 - Tests: `testV015VocalToMidi` (legato 57 - 60 - 64 with vibrato of 30 cents found as three notes within 0.2 beats, which Convert Melody cannot do; gaps of 30 ms and 200 ms; noise; bad input) and the To MIDI button in the Vulkan UI test.
