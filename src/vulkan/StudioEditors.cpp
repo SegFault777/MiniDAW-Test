@@ -253,11 +253,12 @@ void Studio::drawAudioEditor(const Rect& r) {
 
     // ---- beat markers: a marker is a hit that was found in the audio; dragging one moves that hit only (the parts next to it are stretched)
     if (m_aeBeats && rg.audio && !rg.flexed()) {
-        if (m_aeMarkAudio != rg.audio.get() || m_aeMarkOff != rg.offset || m_aeMarkFrames != rg.frames || m_aeMarkSens != m_aeSens) {
-            m_aeMarks = m_s.beatMarkers(ti, ri, m_aeSens);
+        if (m_aeMarkAudio != rg.audio.get() || m_aeMarkOff != rg.offset || m_aeMarkFrames != rg.frames || m_aeMarkSens != m_aeSens || m_aeMarkSyll != m_aeSyll) {
+            m_aeMarks = m_s.beatMarkers(ti, ri, m_aeSens, m_aeSyll);
+            m_aeMarkSyll = m_aeSyll;
             m_aeMarkAudio = rg.audio.get(); m_aeMarkOff = rg.offset; m_aeMarkFrames = rg.frames; m_aeMarkSens = m_aeSens; m_aeMarkDrag = -1;
         }
-        const Color mk = rgb(0xff, 0x9a, 0x3c);
+        const Color mk = m_aeSyll ? rgb(0x5c, 0xb8, 0xff) : rgb(0xff, 0x9a, 0x3c);
         for (size_t i = 0; i < m_aeMarks.size(); ++i) {
             const double fr = double(m_aeMarks[i]) / frames;
             if (fr < s0 || fr > s0 + vis) continue;
@@ -278,7 +279,7 @@ void Studio::drawAudioEditor(const Rect& r) {
             }
             if (dragging && it.released) {
                 const double to = std::clamp(s0 + double(it.mx - wave.x) / double(wave.w) * vis, 0.0, 1.0) * frames;
-                if (std::fabs(to - double(m_aeMarks[i])) > 3.0 && m_s.moveBeat(ti, ri, m_aeMarks[i], core::i64(std::llround(to)), m_aeSens)) m_modelDirty = true;
+                if (std::fabs(to - double(m_aeMarks[i])) > 3.0 && m_s.moveBeat(ti, ri, m_aeMarks[i], core::i64(std::llround(to)), m_aeSens, m_aeSyll)) m_modelDirty = true;
                 m_aeMarkDrag = -1;
             }
         }
@@ -380,6 +381,14 @@ void Studio::drawAudioEditor(const Rect& r) {
             x += 28;
             if (btn("ae-groove", "Groove", 60, m_s.hasGrooveTemplate(), "Move the hits to where the groove template puts them (Make Groove Template on a MIDI region first)")) {
                 if (m_s.grooveCorrectAudio(ti, ri, m_aeSens, 1.0) > 0) m_modelDirty = true;
+            }
+            if (g.button(id("ae-syll"), Rect{x, y, 76, 24}, "Syllables", m_aeSyll ? ButtonKind::Accent : ButtonKind::Normal)) { m_aeSyll = !m_aeSyll; m_aeMarkAudio = nullptr; }
+            g.tip(id("ae-syll"), tr("Show the starts of the syllables of a voice as markers instead of the hits. Drag one to move that syllable only."));
+            x += 80;
+            {
+                const core::i64 all2 = rg.frames;
+                if (btn("ae-atkdn", "Attack -", 64, true, "Make the attacks of the hits in the selection (or in the whole region) 3 dB softer")) { if (m_s.scaleTransients(ti, ri, sel ? a : 0, sel ? b2 : all2, -3.0, m_aeSens) > 0) m_modelDirty = true; }
+                if (btn("ae-atkup", "Attack +", 64, true, "Make the attacks of the hits in the selection (or in the whole region) 3 dB stronger")) { if (m_s.scaleTransients(ti, ri, sel ? a : 0, sel ? b2 : all2, 3.0, m_aeSens) > 0) m_modelDirty = true; }
             }
         }
         if (sel && g.hovering(r)) {

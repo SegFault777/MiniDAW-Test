@@ -1119,6 +1119,30 @@ int main(int argc, char** argv) {
                 sa.undo();
                 CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
             }
+            // syllables: the markers become the syllable starts; the Attack buttons change the attacks of the hits
+            ra.click(w.x + 366, by); ra.frame(3);
+            CHECK(sta.audioEditorSyllables() && !sta.audioEditorMarks().empty());
+            ra.shot("/tmp/vk_audioedit_syllables.ppm");
+            const auto syl = sta.audioEditorMarks();
+            if (syl.size() >= 2) {
+                const std::size_t k = syl.size() / 2;
+                const float mx = w.x + float(double(syl[k]) / double(q0.frames)) * w.w, my = w.bottom() - 10;
+                ra.move(mx, my); ra.frame(1); ra.down(mx, my);
+                for (int i = 1; i <= 5; ++i) { ra.move(mx + 3.f * float(i), my); ra.frame(1); }
+                ra.up(mx + 15.f, my); ra.frame(3);
+                CHECK(sa.undoDepth() == depth0 + 1 && sa.snapshot()[0].regions[0].frames == q0.frames);
+                sa.undo();
+            }
+            ra.click(w.x + 366, by); ra.frame(2);                                           // back to the hits
+            CHECK(!sta.audioEditorSyllables());
+            ra.click(w.x + 508, by); ra.frame(3);                                           // Attack +
+            CHECK(sa.undoDepth() == depth0 + 1 && sa.snapshot()[0].regions[0].audio != q0.audio && sa.snapshot()[0].regions[0].canRestore());
+            ra.shot("/tmp/vk_audioedit_attack.ppm");
+            ra.click(w.x + 440, by); ra.frame(3);                                           // Attack -
+            CHECK(sa.undoDepth() == depth0 + 2);
+            ra.shot("/tmp/vk_audioedit_attack_soft.ppm");
+            while (sa.undoDepth() > depth0) sa.undo();
+            CHECK(sa.snapshot()[0].regions[0].audio == q0.audio);
             ra.click(w.x + 30, by); ra.frame(2);   // off again
             CHECK(sa.undoDepth() == depth0);
         }

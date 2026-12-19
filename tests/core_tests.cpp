@@ -3384,10 +3384,117 @@ static void testV015Formants() {
     CHECK(std::fabs(centroid(mid2, f0 * std::pow(2.0, 5.0 / 12)) - 800) > 0.18 * 800);
 }
 
+// v0.15: syllables and transients - finding the syllables, moving one, softening / emphasizing the attacks
+static void testV015SyllablesTransients() {
+    // four syllables of 0.3 s: a tone whose level swings between 0.15 and 1 (-16 dB at the boundaries), after 0.2 s of silence
+    auto voice = [](int syllables) {
+        std::vector<float> pcm;
+        const size_t lead = size_t(0.2 * kSampleRate), len = size_t(0.3 * kSampleRate);
+        pcm.assign(lead * 2, 0.f);
+        double ph = 0;
+        for (int k = 0; k < syllables; ++k)
+            for (size_t i = 0; i < len; ++i) {
+                const double u = double(i) / double(len);
+                const double amp = 0.15 + 0.85 * std::pow(std::sin(3.14159265 * u), 2.0);
+                ph += 2 * 3.14159265 * 220.0 / kSampleRate;
+                const float v = float(0.4 * amp * (std::sin(ph) + 0.3 * std::sin(2 * ph)));
+                pcm.push_back(v); pcm.push_back(v);
+            }
+        pcm.insert(pcm.end(), size_t(0.3 * kSampleRate) * 2, 0.f);
+        return pcm;
+    };
+    auto near = [](const std::vector<size_t>& m, double sec, double tol) { for (size_t p : m) if (std::fabs(double(p) / kSampleRate - sec) <= tol) return true; return false; };
+    {
+        const auto pcm = voice(4);
+        const auto st = dsp::findSyllables(pcm.data(), pcm.size() / 2, 0.5);
+        CHECK(st.size() == 4);
+        CHECK(near(st, 0.23, 0.07) && near(st, 0.5, 0.04) && near(st, 0.8, 0.04) && near(st, 1.1, 0.04));
+        // less sensitive: the dip of 16 dB is still a boundary at 0 (14 dB needed), and a constant tone is one syllable
+        CHECK(dsp::findSyllables(pcm.data(), pcm.size() / 2, 0.0).size() == 4);
+        std::vector<float> flat(size_t(kSampleRate) * 2);
+        for (size_t i = 0; i < flat.size() / 2; ++i) flat[2 * i] = flat[2 * i + 1] = 0.3f * std::sin(2 * 3.14159265f * 220.f * float(i) / kSampleRate);
+        CHECK(dsp::findSyllables(flat.data(), flat.size() / 2, 0.5).size() == 1);
+        std::vector<float> quiet(size_t(kSampleRate) * 2, 0.f);
+        CHECK(dsp::findSyllables(quiet.data(), quiet.size() / 2, 0.5).empty() && dsp::findSyllables(nullptr, 0, 0.5).empty());
+    }
+    Session s;
+    auto load = [&](const std::vector<float>& pcm, const char* name) -> int {
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        std::string err;
+        if (!writeWavFile(tmpDir() + "/" + name, pcm, &err)) return -1;
+        s.importAudio(tmpDir() + "/" + name, -1, 0);
+        for (int i = 0; i < s.trackCount(); ++i) if (!s.snapshot()[size_t(i)].regions.empty() && !s.snapshot()[size_t(i)].regions[0].midi) return i;
+        return -1;
+    };
+    {   // through the session: the markers are the syllable starts, and moving one stretches only the parts next to it
+        const int t = load(voice(4), "syll.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const auto marks = s.beatMarkers(t, 0, 0.5, true);
+        CHECK(marks.size() == 4);
+        std::vector<size_t> mk(marks.begin(), marks.end());
+        CHECK(near(mk, 0.8, 0.04));
+        const Region before = s.snapshot()[size_t(t)].regions[0];
+        const std::size_t d = s.undoDepth();
+        CHECK(s.moveBeat(t, 0, i64(0.8 * kSampleRate), i64(0.85 * kSampleRate), 0.5, true));
+        CHECK(s.undoDepth() == d + 1);
+        const Region after = s.snapshot()[size_t(t)].regions[0];
+        CHECK(after.frames == before.frames && after.audio != before.audio);
+        const auto m2 = s.beatMarkers(t, 0, 0.5, true);
+        std::vector<size_t> mk2(m2.begin(), m2.end());
+        CHECK(m2.size() == 4 && near(mk2, 0.85, 0.045) && near(mk2, 0.5, 0.04) && near(mk2, 1.1, 0.04));
+        bool same = true;
+        for (i64 i = 0; i < i64(0.45 * kSampleRate) && same; ++i) same = after.audio->pcm[size_t(2 * i)] == before.audio->pcm[size_t(2 * i)];
+        CHECK(same);   // before the previous syllable start nothing changed
+        s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == before.audio);
+    }
+    {   // transients: eight clicks, 6 dB louder / softer attacks
+        std::vector<float> pcm(size_t(5 * kSampleRate) * 2, 0.f);
+        std::vector<double> hits;
+        for (int k = 1; k <= 8; ++k) hits.push_back(0.5 * k);
+        for (double h : hits)
+            for (int i = 0; i < 4000; ++i) {
+                const size_t k = size_t(h * kSampleRate) + size_t(i);
+                const float e = std::exp(-float(i) / 500.f) * 0.8f * std::sin(2 * 3.14159265f * 800.f * float(i) / kSampleRate);
+                pcm[2 * k] = pcm[2 * k + 1] = e;
+            }
+        const int t = load(pcm, "attacks.wav");
+        CHECK(t >= 0);
+        if (t < 0) return;
+        const Region r0 = s.snapshot()[size_t(t)].regions[0];
+        auto energy = [&](const Region& r, double from, double to) { double e = 0; for (i64 i = i64(from * kSampleRate); i < i64(to * kSampleRate); ++i) e += double(r.audio->pcm[size_t(2 * i)]) * r.audio->pcm[size_t(2 * i)]; return e; };
+        const std::size_t d = s.undoDepth();
+        CHECK(s.scaleTransients(t, 0, 0, i64(5 * kSampleRate), 6.0) == 8);
+        CHECK(s.undoDepth() == d + 1);
+        const Region r1 = s.snapshot()[size_t(t)].regions[0];
+        for (double h : hits) CHECK(energy(r1, h, h + 0.03) > 2.2 * energy(r0, h, h + 0.03));   // about 6 dB in the middle of the bell, less at its ends
+        CHECK(r1.frames == r0.frames && r1.canRestore());
+        bool outside = true;   // between the hits (from 80 ms after one to 20 ms before the next) nothing changed
+        for (i64 i = i64(0.58 * kSampleRate); i < i64(0.98 * kSampleRate) && outside; ++i) outside = r1.audio->pcm[size_t(2 * i)] == r0.audio->pcm[size_t(2 * i)];
+        CHECK(outside);
+        s.undo();
+        // only the hits in the range, softer
+        CHECK(s.scaleTransients(t, 0, i64(1.4 * kSampleRate), i64(1.6 * kSampleRate), -6.0) == 1);
+        const Region r2 = s.snapshot()[size_t(t)].regions[0];
+        CHECK(energy(r2, 1.5, 1.53) < 0.7 * energy(r0, 1.5, 1.53) && energy(r2, 1.0, 1.03) == energy(r0, 1.0, 1.03) && energy(r2, 2.0, 2.03) == energy(r0, 2.0, 2.03));
+        // restore brings the attack back
+        CHECK(s.restoreRegionRange(t, 0, i64(1.4 * kSampleRate), i64(1.6 * kSampleRate)));
+        CHECK(energy(s.snapshot()[size_t(t)].regions[0], 1.5, 1.53) == energy(r0, 1.5, 1.53));
+        s.undo(); s.undo();
+        CHECK(s.snapshot()[size_t(t)].regions[0].audio == r0.audio);
+        // nothing to do: no undo step
+        const std::size_t d2 = s.undoDepth();
+        CHECK(s.scaleTransients(t, 0, 0, 100, 6.0) == 0 && s.scaleTransients(t, 0, 0, i64(5 * kSampleRate), 0.0) == 0 && s.scaleTransients(t, 0, 0, i64(5 * kSampleRate), std::nan("")) == 0);
+        CHECK(s.scaleTransients(99, 0, 0, 1000, 6.0) == 0 && s.scaleTransients(t, 5, 0, 1000, 6.0) == 0 && s.undoDepth() == d2);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

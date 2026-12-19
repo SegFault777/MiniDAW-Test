@@ -139,6 +139,7 @@ public:
     Rect dockRect() const { return m_rDock; }
     double audioEditorZoom() const { return m_aeZoom; }
     bool audioEditorFormants() const { return m_aeFormants; }
+    bool audioEditorSyllables() const { return m_aeSyll; }
     int audioEditorScale() const { return m_aeScale; }
     int audioEditorRoot() const { return m_aeRoot; }
     const std::vector<dsp::PitchSegment>& audioEditorNotes() const { return m_aeNotes; }
@@ -315,6 +316,7 @@ private:
     core::i64 m_aeSelA = -1, m_aeSelB = -1;   // the selection in the audio editor, frames from the start of the region (none: -1)
     core::i64 m_aeAnchor = 0;                 // where a drag in the waveform began
     bool m_aeDragged = false;
+    bool m_aeSyll = false; bool m_aeMarkSyll = false;   // beat markers show the syllables of a voice instead of the hits
     bool m_aeBeats = false;                   // show the beat markers of the region in the audio editor
     double m_aeSens = 0.5;                    // how sensitive the beat markers are
     std::vector<core::i64> m_aeMarks;         // the markers as found (frames from the start of the region); recomputed when the audio or the sensitivity changes

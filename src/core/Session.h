@@ -262,8 +262,13 @@ public:
     // starts a new note (legato singing), vibrato stays inside one note, and two notes of the same pitch with a gap of less than 50 ms are one.
     int convertVocalToMidi(int t, int r, double splitSemitones = 0.7, double minNoteMs = 60.0);             // moves every note that touches [a, b) towards the nearest semitone; returns how many moved
     // ---- audio beat markers (v0.15; BeatMarkers15.cpp). Positions are frames from the start of the region.
-    std::vector<i64> beatMarkers(int t, int r, double sensitivity = 0.5) const;                          // where the hits are (empty: none / not an audio region)
-    bool moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity = 0.5);                  // moves ONE hit; only the parts next to it are stretched
+    /// Where the hits are (empty: none / not an audio region). With 'syllables' the starts of the syllables (dsp::findSyllables) instead of the hits.
+    std::vector<i64> beatMarkers(int t, int r, double sensitivity = 0.5, bool syllables = false) const;
+    /// Moves ONE hit (or syllable start); only the parts next to it are stretched.
+    bool moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity = 0.5, bool syllables = false);
+    /// Makes the attack of every hit that lies in [a, b) louder or softer by 'db' (a bell of 10 ms before to 30 ms after the hit; the rest of the audio is not touched).
+    /// Restore works afterwards. Returns how many hits were changed.
+    int scaleTransients(int t, int r, i64 a, i64 b, double db, double sensitivity = 0.5);
     int grooveCorrectAudio(int t, int r, double sensitivity = 0.5, double strength = 1.0);              // the hits go where the groove template says (see makeGrooveTemplate)
 
     // ---- v0.14: fifteen more functions (src/core/Features14.cpp), one undo step each ----

@@ -47,7 +47,7 @@ const char* warpProblem(const Region& rg, i64 n, const char* notFlexed) {
 
 }  // namespace
 
-std::vector<i64> Session::beatMarkers(int t, int r, double sensitivity) const {
+std::vector<i64> Session::beatMarkers(int t, int r, double sensitivity, bool syllables) const {
     Region rg;
     {
         std::lock_guard<std::mutex> l(m_mutex);
@@ -55,13 +55,14 @@ std::vector<i64> Session::beatMarkers(int t, int r, double sensitivity) const {
         rg = m_tracks[size_t(t)].regions[size_t(r)];
     }
     if (rg.midi || !rg.audio || rg.flexed() || rg.frames < 4410 || rg.offset < 0 || rg.offset + rg.frames > rg.audio->frames()) return {};
-    const auto marks = dsp::findTransients(rg.audio->pcm.data() + rg.offset * 2, size_t(rg.frames), std::clamp(sensitivity, 0.0, 1.0), kMinGap);
+    const float* pcmIn = rg.audio->pcm.data() + rg.offset * 2;
+    const auto marks = syllables ? dsp::findSyllables(pcmIn, size_t(rg.frames), std::clamp(sensitivity, 0.0, 1.0)) : dsp::findTransients(pcmIn, size_t(rg.frames), std::clamp(sensitivity, 0.0, 1.0), kMinGap);
     std::vector<i64> out;
     for (size_t p : marks) out.push_back(i64(p));
     return out;
 }
 
-bool Session::moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity) {
+bool Session::moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitivity, bool syllables) {
     Region rg;
     {
         std::lock_guard<std::mutex> l(m_mutex);
@@ -71,7 +72,7 @@ bool Session::moveBeat(int t, int r, i64 fromFrame, i64 toFrame, double sensitiv
     const i64 n = rg.frames;
     if (const char* why = warpProblem(rg, n, "Moving a beat needs a region that is not time-stretched or transposed.")) { if (*why) message(tr(why)); return false; }
     const float* in = rg.audio->pcm.data() + rg.offset * 2;
-    const auto marks = dsp::findTransients(in, size_t(n), std::clamp(sensitivity, 0.0, 1.0), kMinGap);
+    const auto marks = syllables ? dsp::findSyllables(in, size_t(n), std::clamp(sensitivity, 0.0, 1.0)) : dsp::findTransients(in, size_t(n), std::clamp(sensitivity, 0.0, 1.0), kMinGap);
     // the hit that is moved: the nearest one (within 50 ms), else the point itself
     double m = double(fromFrame);
     {

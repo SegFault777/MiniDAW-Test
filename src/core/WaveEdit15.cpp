@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include "../dsp/AudioAnalysis.h"
 #include "../dsp/AudioOps.h"
 #include "Internal.h"
 #include "Session.h"
@@ -154,6 +155,32 @@ bool Session::restoreRegionRange(int t, int r, i64 a, i64 b) {
         }
         return out;
     });
+}
+
+int Session::scaleTransients(int t, int r, i64 a, i64 b, double db, double sensitivity) {
+    if (!std::isfinite(db)) return 0;
+    const float lin = std::pow(10.f, float(std::clamp(db, -24.0, 24.0)) / 20.f);
+    if (std::fabs(lin - 1.f) < 1e-4f) return 0;
+    int hits = 0;
+    const bool ok = MD_RANGE_EDIT(true, {
+        std::vector<float> out = in;
+        const i64 n = i64(in.size() / 2);
+        const auto marks = dsp::findTransients(in.data(), size_t(n), std::clamp(sensitivity, 0.0, 1.0), 1323);
+        for (size_t p : marks) {
+            if (i64(p) < a || i64(p) >= b) continue;
+            const i64 w0 = std::max<i64>(0, i64(p) - 441), w1 = std::min<i64>(n, i64(p) + 1323);   // 10 ms before, 30 ms after
+            if (w1 - w0 < 64) continue;
+            for (i64 i = w0; i < w1; ++i) {
+                const float u = float(i - w0) / float(w1 - w0);
+                const float g = 1.f + (lin - 1.f) * (0.5f - 0.5f * std::cos(2.f * 3.14159265f * u));   // a bell: 1 at both ends, 'lin' in the middle
+                out[size_t(2 * i)] *= g; out[size_t(2 * i + 1)] *= g;
+            }
+            ++hits;
+        }
+        if (hits == 0) return std::vector<float>();   // nothing to do: no undo step
+        return out;
+    });
+    return ok ? hits : 0;
 }
 
 bool Session::slipRegionAudio(int t, int r, i64 d) {

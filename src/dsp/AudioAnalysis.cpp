@@ -140,6 +140,53 @@ std::vector<size_t> findTransients(const float* stereo, size_t frames, double se
     return out;
 }
 
+std::vector<size_t> findSyllables(const float* in, size_t frames, double sensitivity, size_t minGapFrames) {
+    std::vector<size_t> out;
+    constexpr size_t hop = 220, win = 441;   // 5 ms steps of a 10 ms rms
+    if (!in || frames < win * 4) return out;
+    const size_t nf = (frames - win) / hop;
+    std::vector<double> env(nf);
+    for (size_t f = 0; f < nf; ++f) {
+        double sum = 0;
+        for (size_t i = f * hop; i < f * hop + win; ++i) { const double m = 0.5 * (double(in[2 * i]) + in[2 * i + 1]); sum += m * m; }
+        env[f] = 10.0 * std::log10(sum / double(win) + 1e-12);
+    }
+    std::vector<double> sm(nf);   // smoothed over 25 ms
+    for (size_t f = 0; f < nf; ++f) {
+        const size_t lo = f >= 2 ? f - 2 : 0, hi = std::min(nf - 1, f + 2);
+        double sum = 0; for (size_t q = lo; q <= hi; ++q) sum += env[q];
+        sm[f] = sum / double(hi - lo + 1);
+    }
+    const double prom = 14.0 - 12.0 * std::clamp(sensitivity, 0.0, 1.0);
+    const size_t gap = std::max<size_t>(1, minGapFrames / hop);
+    // the peaks: the highest point within +-40 ms, above -50 dBFS
+    std::vector<size_t> peaks;
+    for (size_t f = 0; f < nf; ++f) {
+        if (sm[f] < -50.0) continue;
+        const size_t lo = f >= 8 ? f - 8 : 0, hi = std::min(nf - 1, f + 8);
+        bool top = true;
+        for (size_t q = lo; q <= hi && top; ++q) if (q != f && (sm[q] > sm[f] || (sm[q] == sm[f] && q < f))) top = false;
+        if (top) peaks.push_back(f);
+    }
+    if (peaks.empty()) return out;
+    // accept the peaks that are separated from the one before by a dip of 'prom' dB
+    std::vector<size_t> acc{peaks[0]};
+    std::vector<size_t> valley{0};
+    for (size_t k = 1; k < peaks.size(); ++k) {
+        const size_t p = peaks[k], q = acc.back();
+        size_t v = q;
+        for (size_t f = q; f <= p; ++f) if (sm[f] < sm[v]) v = f;
+        if (p - q >= gap && std::min(sm[p], sm[q]) - sm[v] >= prom) { acc.push_back(p); valley.push_back(v); }
+        else if (sm[p] > sm[q]) { acc.back() = p; }   // the same syllable: the higher peak stands for it
+    }
+    // where the first syllable begins: back from its peak until the level is 12 dB lower
+    size_t first = acc[0];
+    while (first > 0 && sm[first - 1] > sm[acc[0]] - 12.0) --first;
+    out.push_back(first * hop);
+    for (size_t k = 1; k < acc.size(); ++k) out.push_back(valley[k] * hop + win / 2);
+    return out;
+}
+
 std::vector<PitchFrame> trackPitch(const float* in, size_t frames, size_t hop) {
     std::vector<PitchFrame> out;
     if (!in || frames < 4096 || hop == 0) return out;

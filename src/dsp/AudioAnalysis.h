@@ -22,6 +22,11 @@ std::vector<std::pair<size_t, size_t>> findSoundRanges(const float* stereo, size
 
 /// Onset positions (frame indices) of a stereo buffer: drum hits, plucks, syllables. 'sensitivity' 0..1 (higher finds more),
 /// 'minGapFrames' is the shortest distance between two transients. Used by Tab to Transient and Beat Detective.
+/// The starts of the syllables of a voice (or the phrases of any sustained sound): the level envelope (10 ms) is searched for peaks, and two peaks
+/// are two syllables when the level between them falls by at least 14 - 12 * sensitivity dB (8 dB at 0.5) below the lower one and they are at least
+/// 'minGapFrames' apart. The first start is where the first peak begins to rise; the others are the lowest points between the peaks.
+std::vector<size_t> findSyllables(const float* stereo, size_t frames, double sensitivity = 0.5, size_t minGapFrames = 3528);
+
 std::vector<size_t> findTransients(const float* stereo, size_t frames, double sensitivity = 0.5, size_t minGapFrames = 2205);
 
 /// One analysis frame of the pitch tracker: 'frame' is the centre of the window, 'midi' the pitch as a (fractional) MIDI note number
