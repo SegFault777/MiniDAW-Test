@@ -3586,10 +3586,72 @@ static void testV015Launcher() {
     for (const Region& g : qs[size_t(t)].regions) if (g.launchScene == 0 && std::fabs(g.start - 4.0) < 1e-9) CHECK(std::llabs(g.frames - kSampleRate) <= 1);
 }
 
+// v0.15: the clip launcher is saved with the project (scenes, MIDI clips, clips of audio files)
+static void testV015LauncherSave() {
+    Session a;
+    for (int i = a.trackCount() - 1; i >= 0; --i) a.removeTrack(i);
+    a.setBpm(120);
+    std::vector<float> pcm(size_t(kSampleRate) * 2, 0.f);
+    for (size_t i = 0; i < pcm.size() / 2; ++i) pcm[2 * i] = pcm[2 * i + 1] = 0.3f * std::sin(float(i) * 0.04f);
+    std::string err;
+    makeDirs(tmpDir() + "/clipsave");
+    const std::string wav = tmpDir() + "/clipsave/loop.wav";
+    CHECK(writeWavFile(wav, pcm, &err));
+    const int tm = a.addTrack(TrackType::Instrument);
+    const int rm = a.addMidiRegion(tm, 0, 4);
+    a.setRegionNotes(tm, rm, {{60, 0, 1, 100}, {67, 2, 1.5, 90}});
+    a.importAudio(wav, -1, 8);
+    int ta = -1;
+    for (int i = 0; i < a.trackCount(); ++i) { const auto sn = a.snapshot(); if (i != tm && !sn[size_t(i)].regions.empty() && !sn[size_t(i)].regions[0].midi) ta = i; }
+    CHECK(ta >= 0);
+    if (ta < 0) return;
+    a.setRegionAudio(ta, 0, -3.f, 4410, 2205);
+    CHECK(a.addScene("Verse") == 0 && a.addScene("Chorus") == 1);
+    CHECK(a.setClip(tm, 0, rm) && a.setClip(ta, 0, 0) && a.setClip(ta, 1, 0));
+    const std::string file = tmpDir() + "/clipsave/song.mdaw";
+    CHECK(a.saveProject(file, &err));
+    Session b;
+    CHECK(b.loadProject(file, &err));
+    CHECK(b.sceneCount() == 2 && b.sceneName(0) == "Verse" && b.sceneName(1) == "Chorus");
+    int mb = -1, ab = -1;
+    {
+        const auto sn = b.snapshot();
+        for (int i = 0; i < b.trackCount(); ++i) { if (sn[size_t(i)].type == TrackType::Instrument) mb = i; else if (!sn[size_t(i)].regions.empty() && !sn[size_t(i)].regions[0].midi) ab = i; }
+    }
+    CHECK(mb >= 0 && ab >= 0);
+    if (mb < 0 || ab < 0) return;
+    const auto cm = b.clipInfo(mb, 0);
+    CHECK(cm.valid && cm.midi && std::fabs(cm.lengthBeats - 4.0) < 1e-9 && !b.clipInfo(mb, 1).valid);
+    CHECK(b.clipInfo(ab, 0).valid && b.clipInfo(ab, 1).valid && !b.clipInfo(ab, 0).midi);
+    // launching the loaded clips works: the MIDI clip carries its notes, the audio clip its audio, gain and fades
+    b.seekBeats(0.0);
+    CHECK(b.launchClip(mb, 0, 4.0, 4.0) >= 0 && b.launchClip(ab, 1, 4.0, 4.0) >= 0);
+    const auto sn = b.snapshot();
+    int gm = 0, ga = 0;
+    for (const Region& g : sn[size_t(mb)].regions) if (g.launchScene == 0) { ++gm; CHECK(g.notes.size() == 2 && g.notes[1].pitch == 67 && std::fabs(g.notes[1].length - 1.5) < 1e-9 && g.notes[1].velocity == 90); }
+    for (const Region& g : sn[size_t(ab)].regions) if (g.launchScene == 1) { ++ga; CHECK(g.audio && g.frames == i64(pcm.size() / 2) && std::fabs(g.gainDb + 3.f) < 1e-4f && g.fadeIn == 4410 && g.fadeOut == 2205); }
+    CHECK(gm == 1 && ga >= 1);
+    // saved again after removing a scene: the later one moved up and the file follows
+    CHECK(b.removeScene(0));
+    CHECK(b.saveProject(tmpDir() + "/clipsave/song2.mdaw", &err));
+    Session c;
+    CHECK(c.loadProject(tmpDir() + "/clipsave/song2.mdaw", &err));
+    CHECK(c.sceneCount() == 1 && c.sceneName(0) == "Chorus");
+    int ac = -1;
+    { const auto sc = c.snapshot(); for (int i = 0; i < c.trackCount(); ++i) if (sc[size_t(i)].type != TrackType::Instrument && !sc[size_t(i)].regions.empty() && !sc[size_t(i)].regions[0].midi) ac = i; }
+    CHECK(ac >= 0 && c.clipInfo(ac, 0).valid);
+    // an old project (without scenes and clips) loads as before
+    Session d;
+    CHECK(d.loadProject(file, &err) && d.sceneCount() == 2);
+    Session e;
+    e.addScene("x");
+    CHECK(e.loadProject(file, &err) && e.sceneCount() == 2 && e.sceneName(0) == "Verse");   // loading replaces the scenes
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher(); testV015LauncherSave();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

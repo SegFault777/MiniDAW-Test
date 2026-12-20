@@ -487,6 +487,68 @@ bool Session::writeProject(const std::string& path, bool autosave, std::string* 
         }
         root["markers"] = marks;
     }
+    {   // clip launcher (v0.15): the scenes, and the clips in their slots. Audio that has no file of its own (a fresh recording) or that a package does
+        // not carry is left out: a clip is only kept when the project can find its audio again.
+        std::map<std::pair<int, int>, Region> clips;
+        std::vector<std::string> scenes;
+        {
+            std::lock_guard<std::mutex> l(m_mutex);
+            clips = m_clips;
+            scenes = m_sceneNames;
+        }
+        Json sc = Json::array();
+        for (const std::string& n : scenes) sc.push(Json(n));
+        root["scenes"] = sc;
+        Json cl = Json::array();
+        for (size_t ti = 0; ti < tracksSnapshot.size(); ++ti)
+            for (int scene = 0; scene < int(scenes.size()); ++scene) {
+                const auto it = clips.find({tracksSnapshot[ti].id, scene});
+                if (it == clips.end()) continue;
+                const Region& c = it->second;
+                Json co = Json::object();
+                co["track"] = int(ti);
+                co["scene"] = scene;
+                co["name"] = c.name;
+                co["midi"] = c.midi;
+                if (c.midi) {
+                    co["length"] = c.lengthBeats;
+                    Json notes = Json::array();
+                    for (const Note& n : c.notes) notes.push(Json(Json::Array{n.pitch, n.start, n.length, n.velocity}));
+                    co["notes"] = notes;
+                    if (c.drummer) {
+                        Json d = Json::object();
+                        d["style"] = c.drum.style;
+                        d["complexity"] = c.drum.complexity;
+                        d["loudness"] = c.drum.loudness;
+                        d["swing"] = c.drum.swing;
+                        d["fills"] = c.drum.fills;
+                        d["seed"] = c.drum.seed;
+                        d["bars"] = c.drum.bars;
+                        co["drummer"] = d;
+                    }
+                } else {
+                    const auto src = c.source ? c.source : c.audio;
+                    std::string p = src ? src->path : c.pendingPath;
+                    if (packageMap) {
+                        auto bi = src ? packageMap->byData.find(src.get()) : packageMap->byData.end();
+                        if (bi != packageMap->byData.end()) p = bi->second;
+                        else { const auto jt = packageMap->byPath.find(p); if (jt != packageMap->byPath.end()) p = jt->second; else p.clear(); }
+                    }
+                    if (p.empty()) continue;
+                    co["path"] = autosave ? p : relativePath(p, dir);
+                    co["srcOffset"] = double(c.srcOffset);
+                    co["srcFrames"] = double(c.srcFrames);
+                    co["follow"] = c.follow;
+                    co["sourceBpm"] = c.sourceBpm;
+                    co["semitones"] = c.semitones;
+                    if (c.gainDb != 0.f) co["gainDb"] = double(c.gainDb);
+                    if (c.fadeIn > 0) co["fadeIn"] = double(c.fadeIn);
+                    if (c.fadeOut > 0) co["fadeOut"] = double(c.fadeOut);
+                }
+                cl.push(co);
+            }
+        root["clips"] = cl;
+    }
     {   // Cubase style mixer snapshots (v0.12)
         Json snaps = Json::array();
         std::lock_guard<std::mutex> l(m_mutex);
@@ -560,6 +622,8 @@ bool Session::loadProject(const std::string& path, std::string* error) {
         m_nextId = 1;
         m_audition.reset();
         m_markers.clear();
+        m_sceneNames.clear();
+        m_clips.clear();
         for (const Json& mo : root["markers"].items()) m_markers.push_back({mo["beat"].toDouble(), mo["name"].toString()});
         std::sort(m_markers.begin(), m_markers.end(), [](const Marker& a, const Marker& b) { return a.beat < b.beat; });
         m_snapshots.clear();
@@ -671,6 +735,45 @@ bool Session::loadProject(const std::string& path, std::string* error) {
             }
             m_tracks.push_back(std::move(t));
         }
+        for (const Json& so : root["scenes"].items()) m_sceneNames.push_back(so.toString().empty() ? "Scene " + std::to_string(m_sceneNames.size() + 1) : so.toString());
+        for (const Json& co : root["clips"].items()) {   // clip launcher (v0.15)
+            const int ti = int(co["track"].toInt(-1)), scene = int(co["scene"].toInt(-1));
+            if (ti < 0 || ti >= int(m_tracks.size()) || scene < 0 || scene >= int(m_sceneNames.size())) continue;
+            Region c;
+            c.name = co["name"].toString();
+            c.midi = co["midi"].toBool();
+            if (c.midi) {
+                c.lengthBeats = co["length"].toDouble(4);
+                for (const Json& nv : co["notes"].items()) {
+                    if (nv.size() != 4) continue;
+                    const auto& a = nv.items();
+                    c.notes.push_back(Note{a[0].toInt(), a[1].toDouble(), a[2].toDouble(), a[3].toInt()});
+                }
+                if (co.contains("drummer")) {
+                    const Json& d = co["drummer"];
+                    c.drummer = true;
+                    c.drum.style = d["style"].toInt();
+                    c.drum.complexity = d["complexity"].toDouble(0.5);
+                    c.drum.loudness = d["loudness"].toDouble(0.6);
+                    c.drum.swing = d["swing"].toDouble();
+                    c.drum.fills = d["fills"].toBool(true);
+                    c.drum.seed = d["seed"].toInt(1);
+                    c.drum.bars = d["bars"].toInt(4);
+                }
+            } else {
+                c.pendingPath = absolutePath(toUtf8(toPath(dir) / toPath(co["path"].toString())));
+                c.srcOffset = i64(co["srcOffset"].toDouble(0));
+                c.srcFrames = i64(co["srcFrames"].toDouble(0));
+                c.follow = co["follow"].toBool();
+                c.sourceBpm = co["sourceBpm"].toDouble();
+                c.semitones = co["semitones"].toDouble();
+                c.gainDb = float(co["gainDb"].toDouble(0));
+                c.fadeIn = i64(co["fadeIn"].toDouble(0));
+                c.fadeOut = i64(co["fadeOut"].toDouble(0));
+                if (std::find(toDecode.begin(), toDecode.end(), c.pendingPath) == toDecode.end()) toDecode.push_back(c.pendingPath);
+            }
+            m_clips[{m_tracks[size_t(ti)].id, scene}] = std::move(c);
+        }
         m_pos = 0;
     }
     m_loopOn = root["loopOn"].toBool();
@@ -701,8 +804,20 @@ void Session::decodeAndAttach(const std::string& p) {
             const auto tmap = tempoMap();
             struct Job { int trackId; size_t ri; Region copy; };
             std::vector<Job> jobs;
+            struct ClipJob { std::pair<int, int> key; Region copy; };
+            std::vector<ClipJob> clipJobs;
             {
                 std::lock_guard<std::mutex> l(m_mutex);
+                for (auto& kv : m_clips) {   // the clips of the launcher wait for their audio in the same way
+                    Region& r = kv.second;
+                    if (r.midi || r.source || r.pendingPath != p) continue;
+                    r.source = r.audio = data;
+                    if (r.srcFrames <= 0 || r.srcOffset + r.srcFrames > data->frames()) r.srcFrames = data->frames() - r.srcOffset;
+                    r.offset = r.srcOffset;
+                    r.frames = r.srcFrames;
+                    r.pendingPath.clear();
+                    if (r.flexed()) clipJobs.push_back({kv.first, r});
+                }
                 for (Track& t : m_tracks)
                     for (size_t i = 0; i < t.regions.size(); ++i) {
                         Region& r = t.regions[i];
@@ -714,6 +829,23 @@ void Session::decodeAndAttach(const std::string& p) {
                         r.pendingPath.clear();
                         if (r.flexed()) jobs.push_back({t.id, i, r});
                     }
+            }
+            for (ClipJob& j : clipJobs) {   // a clip that follows the tempo or is transposed: stretched for the tempo at the start of the project
+                const double bpm = tmap->bpmAt(0.0);
+                const double ratio = (j.copy.follow && j.copy.sourceBpm > 0) ? j.copy.sourceBpm / bpm : 1.0;
+                auto d = std::make_shared<AudioData>();
+                d->name = data->name;
+                d->path = data->path;
+                d->pcm = dsp::flex(data->pcm.data() + j.copy.srcOffset * 2, size_t(j.copy.srcFrames), ratio, j.copy.semitones);
+                computePeaks(*d);
+                j.copy.audio = d; j.copy.offset = 0; j.copy.frames = d->frames(); j.copy.flexBpm = bpm;
+            }
+            {
+                std::lock_guard<std::mutex> l(m_mutex);
+                for (const ClipJob& j : clipJobs) {
+                    auto it = m_clips.find(j.key);
+                    if (it != m_clips.end() && it->second.source == data) { it->second.audio = j.copy.audio; it->second.offset = j.copy.offset; it->second.frames = j.copy.frames; it->second.flexBpm = j.copy.flexBpm; }
+                }
             }
             for (Job& j : jobs) {   // stretch regions that follow the tempo, outside the lock
                 const double bpm = tmap->bpmAt(j.copy.start);

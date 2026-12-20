@@ -5,6 +5,7 @@
 #include <chrono>
 #include <fstream>
 #include <cmath>
+#include <filesystem>
 #include <thread>
 #include <cstdio>
 #include <string>
@@ -1063,6 +1064,30 @@ int main(int argc, char** argv) {
         rl.click(d.x + 14 + 144 - 6 - 13, cellY(0)); rl.frame(2);
         CHECK(sl.sceneCount() == 1 && sl.clipInfo(0, 0).valid && sl.launchedScene(0) != 5);
         rl.shot("/tmp/vk_launcher_cleared.ppm");
+    }
+    // ---- clip launcher: the cells come back after saving and loading the project
+    {
+        Rig rs;
+        Session& ss = rs.s;
+        rs.frame(2);
+        ss.addScene("Verse"); ss.addScene("Chorus");
+        CHECK(ss.setClip(0, 0, 0) && ss.setClip(1, 0, 0) && ss.setClip(0, 1, 0));
+        CHECK(rs.st->runCommand("Show Launcher")); rs.frame(3);
+        rs.shot("/tmp/vk_launcher_before_save.ppm");
+        std::filesystem::create_directories("/tmp/vk_launcher_save");
+        std::string err;
+        CHECK(ss.saveProject("/tmp/vk_launcher_save/song.mdaw", &err));
+        Rig rr;
+        rr.frame(2);
+        CHECK(rr.s.loadProject("/tmp/vk_launcher_save/song.mdaw", &err));
+        CHECK(rr.s.sceneCount() == 2 && rr.s.sceneName(1) == "Chorus" && rr.s.clipInfo(0, 0).valid && rr.s.clipInfo(1, 0).valid && rr.s.clipInfo(0, 1).valid && !rr.s.clipInfo(1, 1).valid);
+        CHECK(rr.st->runCommand("Show Launcher")); rr.frame(3);
+        rr.shot("/tmp/vk_launcher_after_load.ppm");
+        const Rect d = rr.st->dockRect();
+        const float cw = std::clamp((d.w - 150.f - 28.f) / float(rr.s.trackCount()), 80.f, 150.f);
+        rr.click(d.x + 150 + 14 + 1 * cw + (cw - 6) / 2, d.y + 30 + 34 + 36 + 26 + 15); rr.frame(2);   // the loaded clip of track 1 in scene 1
+        CHECK(rr.s.launchedScene(1) == 0);
+        rr.shot("/tmp/vk_launcher_after_load_launched.ppm");
     }
     // ---- audio editor: waveform of an audio region in the Editor tab, fade handles that can be dragged
     {
