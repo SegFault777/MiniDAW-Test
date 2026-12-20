@@ -251,6 +251,26 @@ public:
     // lands on the grid (strength 1) or part of the way (strength < 1). The region keeps its start and length. Returns how many hits moved
     // (0: nothing to do or failed). Undoable; the result is a new recording inside the region (no longer linked to the original file).
     int elasticQuantize(int t, int r, double gridBeats, double sensitivity, double strength);
+    // ---- clip launcher (v0.15; Launcher15.cpp). A clip is a copy of a region that is kept in a slot (track x scene). Launching puts copies of it on
+    // the track's timeline, back to back from the next quantize boundary, so that playback needs no special engine and what was launched can be
+    // edited, bounced and saved like any other region. A launch stops whatever an earlier launch put on the track from the same boundary on.
+    // The slots themselves are not saved with the project yet; the regions that were launched are.
+    struct ClipInfo { bool valid = false; std::string name; bool midi = false; double lengthBeats = 0; };
+    int sceneCount() const;
+    std::string sceneName(int scene) const;
+    int addScene(const std::string& name = "");                    // returns its index
+    bool renameScene(int scene, const std::string& name);
+    bool removeScene(int scene);                                   // its clips go with it; later scenes move up
+    bool setClip(int t, int scene, int r);                         // the slot gets a copy of region r of track t
+    bool clearClip(int t, int scene);
+    ClipInfo clipInfo(int t, int scene) const;
+    /// Launches the clip at the next multiple of 'quantizeBeats' (0 = now, at the play position); the clip repeats until 'horizonBeats' after the start.
+    /// Returns the beat where it starts, or -1.
+    double launchClip(int t, int scene, double quantizeBeats = 4.0, double horizonBeats = 64.0);
+    bool stopClip(int t, double quantizeBeats = 4.0);              // stops what was launched on track t at the next boundary
+    int launchScene(int scene, double quantizeBeats = 4.0, double horizonBeats = 64.0);   // every track with a clip in the scene starts it; the others stop theirs
+    int stopAllClips(double quantizeBeats = 4.0);
+    int launchedScene(int t) const;                                // the scene whose launched region is playing at the play position, or the next one to start; -1 = none
     // ---- vocal pitch (v0.15; Pitch15.cpp). Positions are frames from the start of the region.
     std::vector<dsp::PitchSegment> pitchNotes(int t, int r) const;                     // the sung notes found in the region (empty: none / not an audio region)
     bool shiftPitchRange(int t, int r, i64 a, i64 b, double semitones, bool keepFormants = false);                 // moves the pitch of [a, b) by 'semitones' (fractions are cents / 100); the length stays
@@ -507,6 +527,8 @@ private:
     std::vector<Track> m_tracks;
     std::vector<UndoState> m_undo, m_redo;
     std::vector<Marker> m_markers;   // guarded by m_mutex
+    std::vector<std::string> m_sceneNames;                 // clip launcher (guarded by m_mutex)
+    std::map<std::pair<int, int>, Region> m_clips;         // (track id, scene) -> clip (guarded by m_mutex)
     std::string m_autosaveDir;
     int m_autoTake = 1;
     std::map<const void*, std::pair<std::weak_ptr<const AudioData>, std::string>> m_autoFiles;

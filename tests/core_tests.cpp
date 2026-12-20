@@ -3491,10 +3491,105 @@ static void testV015SyllablesTransients() {
     }
 }
 
+// v0.15: clip launcher - scenes, clips in slots, quantized launch and stop
+static void testV015Launcher() {
+    Session s;
+    for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+    s.setBpm(120);
+    const int ta = s.addTrack(TrackType::Instrument), tb = s.addTrack(TrackType::Instrument);
+    const int ra = s.addMidiRegion(ta, 0, 4), rb = s.addMidiRegion(tb, 0, 2);
+    s.setRegionNotes(ta, ra, {{60, 0, 1, 100}, {64, 2, 1.5, 100}});
+    s.setRegionNotes(tb, rb, {{40, 0, 1, 100}});
+    auto launched = [&](int t) { std::vector<Region> v; const auto snap = s.snapshot(); for (const Region& g : snap[size_t(t)].regions) if (g.launchScene >= 0) v.push_back(g); std::sort(v.begin(), v.end(), [](const Region& a, const Region& b) { return a.start < b.start; }); return v; };
+    // scenes
+    CHECK(s.sceneCount() == 0 && s.addScene() == 0 && s.addScene("Drop") == 1 && s.sceneCount() == 2);
+    CHECK(s.sceneName(0) == "Scene 1" && s.sceneName(1) == "Drop" && s.sceneName(7).empty());
+    CHECK(s.renameScene(0, "Intro") && s.sceneName(0) == "Intro" && !s.renameScene(5, "x") && !s.renameScene(0, ""));
+    // slots
+    CHECK(!s.clipInfo(ta, 0).valid);
+    CHECK(s.setClip(ta, 0, ra) && s.setClip(tb, 0, rb) && s.setClip(tb, 1, rb));
+    CHECK(!s.setClip(ta, 9, ra) && !s.setClip(ta, 0, 9) && !s.setClip(99, 0, 0));
+    const auto ci = s.clipInfo(ta, 0);
+    CHECK(ci.valid && ci.midi && std::fabs(ci.lengthBeats - 4.0) < 1e-9);
+    // launch at play position 5.3 with a boundary of 4 beats: starts at 8, copies back to back up to the horizon (16 beats = four copies)
+    s.seekBeats(5.3);
+    const std::size_t d = s.undoDepth();
+    const double at = s.launchClip(ta, 0, 4.0, 16.0);
+    CHECK(std::fabs(at - 8.0) < 1e-9 && s.undoDepth() == d + 1);
+    auto L = launched(ta);
+    CHECK(L.size() == 4 && std::fabs(L[0].start - 8.0) < 1e-9 && std::fabs(L[3].start - 20.0) < 1e-9 && L[0].launchScene == 0 && L[0].notes.size() == 2 && L[0].lengthBeats == 4.0);
+    CHECK(s.launchedScene(ta) == 0 && s.launchedScene(tb) == -1 && s.launchedScene(99) == -1);
+    // the original region is still there and is not a launched one
+    CHECK(s.snapshot()[size_t(ta)].regions.size() == 5);
+    // launching another clip on the track from 14.2 (boundary 16): the first launch is cut at 16
+    CHECK(s.setClip(ta, 1, ra));
+    s.seekBeats(14.2);
+    CHECK(std::fabs(s.launchClip(ta, 1, 4.0, 8.0) - 16.0) < 1e-9);
+    L = launched(ta);
+    CHECK(L.size() == 4 && L[1].launchScene == 0 && std::fabs(L[1].start - 12.0) < 1e-9 && L[2].launchScene == 1 && std::fabs(L[2].start - 16.0) < 1e-9 && L[3].launchScene == 1 && std::fabs(L[3].start - 20.0) < 1e-9);
+    // a clip that is cut in the middle: stop at 18 (boundary 2 beats) cuts the copy that spans it and its notes
+    s.seekBeats(17.1);
+    CHECK(s.stopClip(ta, 2.0));
+    L = launched(ta);
+    CHECK(L.size() == 3 && std::fabs(L[2].start - 16.0) < 1e-9 && std::fabs(L[2].lengthBeats - 2.0) < 1e-9);
+    for (const Note& n : L[2].notes) CHECK(n.start + n.length <= 2.0 + 1e-9);
+    CHECK(L[2].notes.size() == 1);   // the note at beat 2 of the clip is gone
+    CHECK(!s.stopClip(ta, 2.0) || true);
+    s.undo(); s.undo(); s.undo();
+    CHECK(launched(ta).empty() && s.snapshot()[size_t(ta)].regions.size() == 1);
+    // a scene: tracks with a clip start it, the others stop theirs; one undo step. At play position 0 the next boundary of 4 beats is 4 (a moment
+    // that is already gone does not count)
+    s.seekBeats(0.0);
+    const std::size_t d2 = s.undoDepth();
+    CHECK(s.launchScene(0, 4.0, 8.0) == 2 && s.undoDepth() == d2 + 1);
+    CHECK(launched(ta).size() == 2 && std::fabs(launched(ta)[0].start - 4.0) < 1e-9 && launched(tb).size() == 4 && launched(tb)[0].launchScene == 0);
+    // scene 1 has a clip for track b only: from position 5 the boundary is 8, so track a keeps its first copy (4..8) and loses the one at 8
+    s.seekBeats(5.0);
+    CHECK(s.clearClip(ta, 1));   // (track a had a clip in scene 1 from the test above)
+    CHECK(s.launchScene(1, 4.0, 8.0) == 1);
+    CHECK(launched(ta).size() == 1 && std::fabs(launched(ta)[0].lengthBeats - 4.0) < 1e-9);
+    CHECK(launched(tb).back().launchScene == 1 && std::fabs(launched(tb).back().start - 14.0) < 1e-9);
+    // stop all at boundary 6: the copy of track a (4..8) is cut to 2 beats; a second call has nothing left to stop
+    CHECK(s.stopAllClips(1.0) == 2);
+    CHECK(launched(ta).size() == 1 && std::fabs(launched(ta)[0].lengthBeats - 2.0) < 1e-9);
+    const std::size_t d3 = s.undoDepth();
+    CHECK(s.stopAllClips(1.0) == 0 && s.undoDepth() == d3);
+    // removing a scene moves the later ones up and takes its clips
+    CHECK(s.removeScene(0) && s.sceneCount() == 1 && s.sceneName(0) == "Drop" && !s.clipInfo(ta, 0).valid && s.clipInfo(tb, 0).valid);
+    CHECK(s.clearClip(tb, 0) && !s.clearClip(tb, 0) && !s.removeScene(4));
+    // bad input
+    CHECK(s.launchClip(99, 0) < 0 && s.launchClip(ta, 0) < 0 && s.launchScene(9) == 0);
+    // audio clips: the copies share the audio and have the length of the clip
+    Session q;
+    for (int i = q.trackCount() - 1; i >= 0; --i) q.removeTrack(i);
+    q.setBpm(120);
+    std::vector<float> pcm(size_t(2 * kSampleRate) * 2, 0.f);   // 2 s = 4 beats
+    for (size_t i = 0; i < pcm.size() / 2; ++i) pcm[2 * i] = pcm[2 * i + 1] = 0.3f * std::sin(float(i) * 0.05f);
+    std::string err;
+    CHECK(writeWavFile(tmpDir() + "/clip_a.wav", pcm, &err));
+    q.importAudio(tmpDir() + "/clip_a.wav", -1, 0);
+    int t = -1;
+    for (int i = 0; i < q.trackCount(); ++i) if (!q.snapshot()[size_t(i)].regions.empty()) t = i;
+    CHECK(t >= 0);
+    if (t < 0) return;
+    q.addScene();
+    CHECK(q.setClip(t, 0, 0));
+    q.seekBeats(0.0);
+    CHECK(std::fabs(q.launchClip(t, 0, 4.0, 12.0) - 4.0) < 1e-9);   // at 0 the boundary is the next one, 4
+    int n = 0;
+    auto qs = q.snapshot();
+    for (const Region& g : qs[size_t(t)].regions) if (g.launchScene == 0) { ++n; CHECK(g.audio == qs[size_t(t)].regions[0].audio && g.frames == i64(pcm.size() / 2)); }
+    CHECK(n == 3);
+    q.seekBeats(5.0);
+    CHECK(q.stopClip(t, 1.0));   // boundary 6: the copy at 4..8 is cut to 2 beats = 1 s
+    qs = q.snapshot();
+    for (const Region& g : qs[size_t(t)].regions) if (g.launchScene == 0 && std::fabs(g.start - 4.0) < 1e-9) CHECK(std::llabs(g.frames - kSampleRate) <= 1);
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

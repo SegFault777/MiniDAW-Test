@@ -72,6 +72,7 @@ struct Region {
     std::shared_ptr<const AudioData> orig, origFor;
     i64 origDelta = 0;
     bool canRestore() const { return orig && origFor && origFor == audio; }
+    int launchScene = -1;                    // clip launcher (v0.15): the scene this region was placed by (-1 = an ordinary region). Not saved.
     bool flexed() const { return follow || std::abs(semitones) > 0.01; }
 };
 

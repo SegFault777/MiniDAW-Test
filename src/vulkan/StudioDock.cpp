@@ -50,9 +50,9 @@ void Studio::drawDock() {
     Rect bar{r.x, r.y, r.w, 30};
     dl.rect(bar, bg2);
     dl.hline(bar.x, bar.right(), bar.bottom() - 1, line);
-    const char* names[] = {"Mixer", "Editor", "Steps", "Devices", "Snapshots", "Automation", "Drummer"};
+    const char* names[] = {"Mixer", "Editor", "Steps", "Devices", "Snapshots", "Automation", "Drummer", "Launcher"};
     float x = r.x + 8;
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 8; ++i) {
         const float w = dl.textWidth(tr(names[i]), bold) + 26;
         const Rect tab{x, bar.y + 3, w, bar.h - 3};
         const bool on = int(m_dock) == i;
@@ -83,6 +83,7 @@ void Studio::drawDock() {
     case DockTab::Snapshots: drawSnapshots(body); break;
     case DockTab::Automation: drawAutomation(body); break;
     case DockTab::Drummer: drawDrummer(body); break;
+    case DockTab::Launcher: drawLauncher(body); break;
     }
     dl.popClip();
 }
@@ -449,6 +450,96 @@ void Studio::drawSnapshots(const Rect& r) {
         g.tip(g.id("snap-del", i), "Delete");
     }
     if (snaps.empty()) dl.text(r.x + 180, r.y + 57, tr("No snapshots yet - set up a balance you like, then save it."), textMute, normal);
+}
+
+// ------------------------------------------------------------------------------------------------------------ launcher
+
+void Studio::drawLauncher(const Rect& r) {
+    Gui& g = *m_g;
+    DrawList& dl = *m_dl;
+    static const char* kQuantNames[4] = {"1 bar", "1/2 bar", "1 beat", "Now"};
+    dl.text(r.x + 14, r.y + 8, tr("Clip Launcher"), text, title);
+    float x = r.x + 14;
+    const float by = r.y + 34;
+    if (g.button(id("ln-scene"), {x, by, 90, 26}, "+ Scene", ButtonKind::Accent)) { m_s.addScene(); m_modelDirty = true; }
+    x += 96;
+    if (g.button(id("ln-stop"), {x, by, 90, 26}, "Stop All", ButtonKind::Normal)) { m_s.stopAllClips(launcherQuantizeBeats()); m_modelDirty = true; }
+    g.tip(id("ln-stop"), tr("Stop everything that was launched, at the next boundary"));
+    x += 96;
+    const std::string ql = std::string(tr("Quantize")) + ": " + tr(kQuantNames[m_lnQuant]);
+    if (g.button(id("ln-quant"), {x, by, 150, 26}, ql, ButtonKind::Normal)) m_lnQuant = (m_lnQuant + 1) % 4;
+    g.tip(id("ln-quant"), tr("When a clip or a scene starts: at the next bar, half bar or beat, or right away"));
+    dl.text(x + 160, by + 6, tr("Select a region, then click + in a cell to keep it as a clip. Click a clip to launch it, a scene name to launch the row."), textMute, small);
+    const int scenes = m_s.sceneCount();
+    const int nt = int(m_tracks.size());
+    const float top = by + 36, labelW = 150, rowH = 34;
+    const float cw = nt ? std::clamp((r.w - labelW - 28) / float(nt), 80.f, 150.f) : 100.f;
+    const Rect grid{r.x, top, r.w, r.bottom() - top};
+    dl.pushClip(grid);
+    if (g.hovering(grid) && g.wheelY() != 0) { m_lnScroll = std::clamp(m_lnScroll - g.wheelY() * 30.f, 0.f, std::max(0.f, float(scenes) * rowH - grid.h + rowH)); g.consumeWheel(); }
+    // the track names: a click stops the track's launched clips
+    for (int t = 0; t < nt; ++t) {
+        const Rect h{r.x + labelW + 14 + float(t) * cw, top, cw - 6, 22};
+        const Color col = trackCol(m_tracks[size_t(t)]);
+        dl.rrect(h, 4, withAlpha(col, 90));
+        dl.textIn({h.x + 6, h.y, h.w - 24, h.h}, m_tracks[size_t(t)].name, text, small);
+        const Rect sb{h.right() - 20, h.y + 3, 16, 16};
+        const Interact it = g.interact(id("ln-trk", t), sb);
+        dl.rect({sb.x + 3, sb.y + 3, 10, 10}, it.hovered ? text : textDim);
+        if (it.hovered) g.setCursor(Cursor::Hand);
+        g.tip(id("ln-trk", t), tr("Stop this track"));
+        if (it.clicked) { m_s.stopClip(t, launcherQuantizeBeats()); m_modelDirty = true; }
+    }
+    for (int sc = 0; sc < scenes; ++sc) {
+        const float y = top + 26 + float(sc) * rowH - m_lnScroll;
+        if (y + rowH < grid.y || y > grid.bottom()) continue;
+        const Rect lab{r.x + 14, y, labelW - 6, rowH - 4};
+        const Rect del{lab.right() - 22, lab.y + 5, 18, 18};
+        const Interact di = g.interact(id("ln-scdel", sc), del);   // first: the button lies on the label and must get the click
+        const Interact li = g.interact(id("ln-sc", sc), lab);
+        dl.rrect(lab, 5, li.hovered ? bg3 : bg2);
+        dl.triangle({lab.x + 8, lab.y + 9}, {lab.x + 8, lab.y + lab.h - 9}, {lab.x + 20, lab.y + lab.h / 2}, accent);
+        dl.textIn({lab.x + 28, lab.y, lab.w - 52, lab.h}, m_s.sceneName(sc), text, normal);
+        if (li.hovered) g.setCursor(Cursor::Hand);
+        g.tip(id("ln-sc", sc), tr("Launch this scene: every track with a clip starts it, the others stop"));
+        if (li.clicked) { m_s.launchScene(sc, launcherQuantizeBeats()); m_modelDirty = true; }
+        dl.textIn(del, "x", di.hovered ? text : textDim, normal, Align::Center);
+        if (di.hovered) g.setCursor(Cursor::Hand);
+        g.tip(id("ln-scdel", sc), tr("Remove this scene and its clips"));
+        if (di.clicked) { m_s.removeScene(sc); m_modelDirty = true; break; }
+        for (int t = 0; t < nt; ++t) {
+            const Rect c{r.x + labelW + 14 + float(t) * cw, y, cw - 6, rowH - 4};
+            const auto ci = m_s.clipInfo(t, sc);
+            const Id cid = id("ln-cell", sc * 1000 + t);
+            if (!ci.valid) {
+                const Interact it = g.interact(cid, c);
+                dl.rrect(c, 5, it.hovered ? bg3 : withAlpha(bg2, 160));
+                dl.textIn(c, "+", it.hovered ? text : textMute, normal, Align::Center);
+                if (it.hovered) g.setCursor(Cursor::Hand);
+                g.tip(cid, tr("Keep the selected region of this track as a clip here"));
+                if (it.clicked) {
+                    if (m_selTrack == t && hasRegion()) { if (m_s.setClip(t, sc, m_selRegion)) m_modelDirty = true; }
+                    else message(tr("Select a region on this track first."));
+                }
+                continue;
+            }
+            const bool playing = m_s.launchedScene(t) == sc;
+            const Color col = trackCol(m_tracks[size_t(t)]);
+            const Rect xb{c.right() - 18, c.y + 4, 14, 14};
+            const Interact xi = g.interact(id("ln-clr", sc * 1000 + t), xb);   // first: the button lies on the cell and must get the click
+            const Interact it = g.interact(cid, c);
+            dl.rrect(c, 5, playing ? col : mix(col, bg1, it.hovered ? 0.45f : 0.6f));
+            dl.triangle({c.x + 7, c.y + 9}, {c.x + 7, c.y + c.h - 9}, {c.x + 17, c.y + c.h / 2}, playing ? bg0 : text);
+            dl.textIn({c.x + 22, c.y, c.w - 44, c.h}, ci.name.empty() ? tr("Clip") : ci.name, playing ? bg0 : text, small);
+            if (it.hovered) g.setCursor(Cursor::Hand);
+            if (it.clicked) { m_s.launchClip(t, sc, launcherQuantizeBeats()); m_modelDirty = true; }
+            dl.textIn(xb, "x", xi.hovered ? (playing ? bg0 : text) : (playing ? withAlpha(bg0, 160) : textDim), small, Align::Center);
+            g.tip(id("ln-clr", sc * 1000 + t), tr("Remove this clip from the cell"));
+            if (xi.clicked) { m_s.clearClip(t, sc); m_modelDirty = true; }
+        }
+    }
+    if (scenes == 0) dl.text(r.x + 14, top + 34, tr("No scenes yet. Add one, then fill its cells with clips."), textMute, normal);
+    dl.popClip();
 }
 
 // -------------------------------------------------------------------------------------------------------------- inspector

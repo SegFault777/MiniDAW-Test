@@ -370,6 +370,7 @@ void Studio::registerCommands() {
     addCmd("Mix", "Show Step Sequencer", "Ctrl+3", '3', C, [this] { m_dock = DockTab::Steps; m_showDock = true; });
     addCmd("Mix", "Show Devices", "Ctrl+4", '4', C, [this] { m_dock = DockTab::Devices; m_showDock = true; });
     addCmd("Mix", "Show Snapshots", "Ctrl+5", '5', C, [this] { m_dock = DockTab::Snapshots; m_showDock = true; });
+    addCmd("Mix", "Show Launcher", "", 0, 0, [this] { m_dock = DockTab::Launcher; m_showDock = true; });
     addCmd("Mix", "Show Automation", "Ctrl+6", '6', C, [this] { m_dock = DockTab::Automation; m_showDock = true; });
     addCmd("Mix", "Show Drummer", "Ctrl+7", '7', C, [this] { m_dock = DockTab::Drummer; m_showDock = true; });
     sep("Mix");

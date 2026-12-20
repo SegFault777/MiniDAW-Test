@@ -152,3 +152,7 @@ Select a Drummer region and open the **Drummer** tab.
 
 ## Undo
 `Ctrl+Z` (undo), `Ctrl+Shift+Z` or `Ctrl+Y` (redo). Tempo and automation changes can be undone too. The last 60 steps are kept. A drag (a fade handle, or the gain and fade sliders of an audio region) is one step, not one per movement.
+
+## Clip Launcher (Vulkan version)
+
+Open the **Launcher** tab of the bottom panel (*Mix > Show Launcher*). Each row is a scene, each column a track. Select a region on a track and click **+** in a cell to keep a copy of it as a clip. Click a clip to launch it: it starts at the next bar (change **Quantize** to half bar, beat or now) and repeats for 64 beats; launching another clip on the same track replaces it from the same boundary on. Click a scene name to launch the whole row (tracks that have no clip in the scene stop), the small square at the top of a column stops that track, **Stop All** stops everything. What was launched is put on the timeline as ordinary regions, so you can edit, bounce and save it. The clips in the cells are not saved with the project yet; the regions that were launched are.

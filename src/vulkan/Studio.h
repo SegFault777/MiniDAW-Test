@@ -75,7 +75,7 @@ struct DlgField {
 };
 
 enum class Tool { Pointer, Pencil, Scissors, Eraser, Mute };
-enum class DockTab { Mixer, Editor, Steps, Devices, Snapshots, Automation, Drummer };
+enum class DockTab { Mixer, Editor, Steps, Devices, Snapshots, Automation, Drummer, Launcher };
 
 /// The grid choices of the toolbar and the piano roll (0 = Auto, which follows the zoom level).
 inline constexpr const char* kGridNames[8] = {"Auto", "Bar", "1/2", "1/4", "1/8", "1/16", "1/32", "1/8 Triplet"};
@@ -140,6 +140,7 @@ public:
     double audioEditorZoom() const { return m_aeZoom; }
     bool audioEditorFormants() const { return m_aeFormants; }
     bool audioEditorSyllables() const { return m_aeSyll; }
+    double launcherQuantizeBeats() const { static const double q[4] = {4, 2, 1, 0}; return q[std::clamp(m_lnQuant, 0, 3)]; }
     int audioEditorScale() const { return m_aeScale; }
     int audioEditorRoot() const { return m_aeRoot; }
     const std::vector<dsp::PitchSegment>& audioEditorNotes() const { return m_aeNotes; }
@@ -236,6 +237,9 @@ private:
     void drawChannel(const Rect& r, int track);
     void drawDevices(const Rect& r);
     void drawSnapshots(const Rect& r);
+    void drawLauncher(const Rect& r);
+    int m_lnQuant = 0;           // the quantize of the clip launcher: 0 = 1 bar, 1 = 1/2 bar, 2 = 1 beat, 3 = now
+    float m_lnScroll = 0;
     void drawInspector(const Rect& r);
     void drawBrowser(const Rect& r);
     void drawProjectList(const Rect& r);

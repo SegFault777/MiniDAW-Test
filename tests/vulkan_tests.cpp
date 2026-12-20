@@ -1005,6 +1005,65 @@ int main(int argc, char** argv) {
         std::printf("smoke-ran %d commands of %zu\n", ran, st.commands().size());
         CHECK(ran > 60);
     }
+    // ---- clip launcher: scenes, clips in cells, launching and stopping from the Launcher tab
+    {
+        Rig rl;
+        Session& sl = rl.s;
+        Studio& stl = *rl.st;
+        rl.frame(2);
+        CHECK(stl.runCommand("Show Launcher")); rl.frame(3);
+        CHECK(stl.dockTab() == DockTab::Launcher && stl.dockVisible());
+        const Rect d = stl.dockRect();
+        const float bodyY = d.y + 30, by = bodyY + 34, top = by + 36;
+        const int nt = sl.trackCount();
+        const float cw = std::clamp((d.w - 150.f - 28.f) / float(nt), 80.f, 150.f);
+        auto cellX = [&](int t) { return d.x + 150 + 14 + float(t) * cw + (cw - 6) / 2; };
+        auto cellY = [&](int sc) { return top + 26 + float(sc) * 34 + 15; };
+        CHECK(sl.sceneCount() == 0);
+        rl.click(d.x + 14 + 45, by + 13);                                   // + Scene
+        CHECK(sl.sceneCount() == 1);
+        rl.click(d.x + 14 + 45, by + 13);
+        CHECK(sl.sceneCount() == 2);
+        // an empty cell without a selected region of that track says so; with one it keeps a clip
+        stl.selectRegion(1, 0); rl.frame(2);
+        rl.click(cellX(0), cellY(0)); rl.frame(2);
+        CHECK(!sl.clipInfo(0, 0).valid);
+        rl.click(cellX(1), cellY(0)); rl.frame(2);
+        CHECK(sl.clipInfo(1, 0).valid);
+        stl.selectRegion(0, 0); rl.frame(2);
+        rl.click(cellX(0), cellY(1)); rl.frame(2);
+        CHECK(sl.clipInfo(0, 1).valid);
+        rl.shot("/tmp/vk_launcher_cells.ppm");
+        // a click on a clip launches it (at the next bar), the stop button of the track column stops it
+        const std::size_t depth0 = sl.undoDepth();
+        auto launchedCount = [&](int t) { int n = 0; const auto snap = sl.snapshot(); for (const auto& g : snap[size_t(t)].regions) if (g.launchScene >= 0) ++n; return n; };
+        rl.click(cellX(1), cellY(0)); rl.frame(2);
+        CHECK(launchedCount(1) > 0 && sl.undoDepth() == depth0 + 1 && sl.launchedScene(1) == 0);
+        rl.shot("/tmp/vk_launcher_launched.ppm");
+        rl.click(cellX(1) + (cw - 6) / 2 - 12, top + 11); rl.frame(2);       // the stop button in the column head of track 1
+        CHECK(launchedCount(1) == 0);
+        // a scene label launches the row; Stop All stops everything
+        rl.click(d.x + 14 + 70, cellY(0)); rl.frame(2);
+        CHECK(launchedCount(1) > 0 && launchedCount(0) == 0);
+        rl.click(d.x + 14 + 70, cellY(1)); rl.frame(2);
+        CHECK(launchedCount(0) > 0 && launchedCount(1) == 0);   // scene 1 has a clip for track 0 only: track 1 stops
+        rl.click(d.x + 14 + 96 + 45, by + 13); rl.frame(2);                 // Stop All
+        CHECK(launchedCount(0) == 0 && launchedCount(1) == 0);
+        // the quantize button cycles
+        CHECK(stl.launcherQuantizeBeats() == 4.0);
+        rl.click(d.x + 14 + 96 + 96 + 75, by + 13); rl.frame(2);
+        CHECK(stl.launcherQuantizeBeats() == 2.0);
+        rl.click(d.x + 14 + 96 + 96 + 75, by + 13); rl.click(d.x + 14 + 96 + 96 + 75, by + 13); rl.click(d.x + 14 + 96 + 96 + 75, by + 13); rl.frame(2);
+        CHECK(stl.launcherQuantizeBeats() == 4.0);
+        // a cell can be cleared, a scene removed
+        rl.click(cellX(1) + (cw - 6) / 2 - 11, cellY(0) - 4); rl.frame(2);
+        CHECK(!sl.clipInfo(1, 0).valid && sl.undoDepth() >= 0);
+        // removing a scene: the x at the right of its name; the clip of the later scene moves up
+        CHECK(sl.sceneCount() == 2 && sl.clipInfo(0, 1).valid);
+        rl.click(d.x + 14 + 144 - 6 - 13, cellY(0)); rl.frame(2);
+        CHECK(sl.sceneCount() == 1 && sl.clipInfo(0, 0).valid && sl.launchedScene(0) != 5);
+        rl.shot("/tmp/vk_launcher_cleared.ppm");
+    }
     // ---- audio editor: waveform of an audio region in the Editor tab, fade handles that can be dragged
     {
         Rig ra;   // its own project and window: the Editor tab changes the layout
