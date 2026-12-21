@@ -576,6 +576,8 @@ bool Session::writeProject(const std::string& path, bool autosave, std::string* 
     root["loopOn"] = loopOn();
     root["loopA"] = loopA();
     root["loopB"] = loopB();
+    if (m_punchIn < m_punchOut) { Json pj = Json::object(); pj["on"] = m_punchOn.load(); pj["in"] = m_punchIn.load(); pj["out"] = m_punchOut.load(); root["punch"] = pj; }
+    if (m_preRoll > 0) root["preRoll"] = m_preRoll.load();
     root["metronome"] = metronome();
     root["countIn"] = countIn();
     root["master"] = double(m_master.load());
@@ -779,6 +781,9 @@ bool Session::loadProject(const std::string& path, std::string* error) {
     m_loopOn = root["loopOn"].toBool();
     m_loopA = root["loopA"].toDouble(0);
     m_loopB = root["loopB"].toDouble(16);
+    m_punchOn = false; m_punchIn = 0.0; m_punchOut = 0.0; m_preRoll = 0;
+    if (root.contains("punch")) { m_punchIn = root["punch"]["in"].toDouble(0); m_punchOut = root["punch"]["out"].toDouble(0); m_punchOn = root["punch"]["on"].toBool() && m_punchOut > m_punchIn; }
+    m_preRoll = std::clamp(int(root["preRoll"].toInt(0)), 0, 4);
     m_metro = root["metronome"].toBool();
     m_countIn = root["countIn"].toBool();
     m_master = float(root["master"].toDouble(0.9));

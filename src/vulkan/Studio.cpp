@@ -96,6 +96,7 @@ double Studio::snapBeat(double beat, bool force) const {
 void Studio::refreshModel() {
     // The whole model is copied only when it changed (or while recording). While the song merely plays, the only things that move
     // are the meters, so just the peaks are fetched: a big project is no longer copied 60 times a second.
+    if (m_s.isRecording() && m_s.punchDone()) m_s.stopRecording();   // Punch Out: the play position has reached the end of the punch range
     const bool recording = m_s.isRecording();
     const bool playing = m_s.isPlaying();
     const bool wasRunning = m_wasRunning;
@@ -305,7 +306,18 @@ void Studio::drawTransport() {
     const bool playing = m_s.isPlaying();
     if (g.iconButton(id("t-play"), slot(bs + 6), icons::play, "Play / Pause (Space)", playing, play)) { if (playing) m_s.pause(); else m_s.play(); }
     const bool rec = m_s.isRecording();
-    if (g.iconButton(id("t-rec"), slot(bs), icons::record, "Record (R) - needs an armed track", rec, record)) { if (rec) m_s.stopRecording(); else m_s.startRecording(); }
+    const Rect recSlot = slot(bs);
+    m_recBtn = recSlot;
+    if (g.iconButton(id("t-rec"), recSlot, icons::record, "Record (R) - needs an armed track", rec, record)) { if (rec) m_s.stopRecording(); else m_s.startRecording(); }
+    {   // the input level of the recording: a bar under the record button, red after it reached full scale (click it to reset)
+        const Rect mr{recSlot.x + 2, recSlot.bottom() + 3, recSlot.w - 4, 4};
+        const Interact mi = g.interact(id("t-inmeter"), Rect{mr.x, mr.y - 3, mr.w, 10}, false);
+        dl.rect(mr, bg0);
+        const float pk = std::clamp(m_s.inputPeak(), 0.f, 1.f);
+        dl.rect({mr.x, mr.y, mr.w * pk, mr.h}, m_s.inputClipped() ? record : (pk > 0.8f ? rgb(0xff, 0xc8, 0x40) : rgb(0x4c, 0xd9, 0x8a)));
+        g.tip(id("t-inmeter"), tr("Input level of the recording. It turns red when it reached full scale (click to reset)."));
+        if (mi.clicked) m_s.resetInputMeter();
+    }
     const bool loopOn = m_s.loopOn();
     if (g.iconButton(id("t-loop"), slot(bs), icons::loop, "Cycle (C) - drag in the strip above the ruler to set the range", loopOn, loop)) m_s.setLoop(!loopOn);
     x += 8;

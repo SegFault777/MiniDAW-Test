@@ -422,6 +422,18 @@ void Studio::registerCommands() {
     addCmd("Transport", "Go to Start", "Home", KeyHome, 0, [this] { m_s.seekBeats(0); ensureVisible(0); });
     addCmd("Transport", "Go to End", "End", KeyEnd, 0, [this] { const double e = m_s.projectEndBeats(); m_s.seekBeats(e); ensureVisible(e); });
     addCmd("Transport", "Record", "R", 'R', 0, [this] { if (m_s.isRecording()) m_s.stopRecording(); else m_s.startRecording(); });
+    addCmd("Transport", "Punch In/Out", "", 0, 0, [this] { m_s.setPunch(!m_s.punchOn()); m_modelDirty = true; }, {}, [this] { return m_s.punchOn(); });
+    addCmd("Transport", "Set Punch to Cycle Range", "", 0, 0, [this] {
+        if (m_s.loopA() >= 0 && m_s.loopB() > m_s.loopA()) { m_s.setPunch(true, m_s.loopA(), m_s.loopB()); m_modelDirty = true; }
+        else message(tr("Set the cycle range first (drag in the strip above the ruler)."));
+    });
+    addCmd("Transport", "Pre-roll: Next Setting", "", 0, 0, [this] {
+        static const int kSteps[4] = {0, 1, 2, 4};
+        int idx = 0;
+        for (int i = 0; i < 4; ++i) if (kSteps[i] == m_s.preRollBars()) idx = i;
+        m_s.setPreRollBars(kSteps[(idx + 1) % 4]);
+        message(m_s.preRollBars() == 0 ? tr("Pre-roll off") : fmt("Pre-roll: %1 bars", std::to_string(m_s.preRollBars())));
+    });
     addCmd("Transport", "Cycle", "C", 'C', 0, [this] { m_s.setLoop(!m_s.loopOn()); }, {}, [this] { return m_s.loopOn(); });
     addCmd("Transport", "Add Marker", "M", 'M', 0, [this] { m_s.addMarker(m_s.positionBeats()); message("Marker added."); });
     addCmd("Transport", "Next Marker", "]", ']', 0, [this] { gotoMarker(1); });

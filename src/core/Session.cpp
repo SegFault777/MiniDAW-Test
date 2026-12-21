@@ -990,8 +990,11 @@ void Session::noteOn(int track, int pitch, int velocity) {
         onRecTrack = (t.id == m_recTrackId.load());
     }
     captureEvent(trackId, pitch, velocity, true);   // Capture MIDI remembers what was played even when nothing was recording
-    if (onRecTrack && m_recording && m_playing && m_countRemain == 0 && !m_recAudio)
-        m_recPending[pitch] = {positionBeats(), velocity};
+    if (onRecTrack && m_recording && m_playing && m_countRemain == 0 && !m_recAudio) {
+        const double at = positionBeats();
+        const bool outside = m_punchOn && m_punchOut > m_punchIn + 1e-6 && (at < m_punchIn || at >= m_punchOut);
+        if (!outside) m_recPending[pitch] = {at, velocity};
+    }
 }
 
 void Session::noteOff(int track, int pitch) {
@@ -1025,7 +1028,26 @@ bool Session::startRecording() {
         message(tr("Arm an audio or instrument track first (R button on the track header)."));
         return false;
     }
-    m_recStartBeat = positionBeats();
+    {   // where the recording starts and what part of the input is kept (Punch In / Out, Pre-roll)
+        const auto tm0 = tempoMap();
+        const double here = positionBeats();
+        const bool punch = m_punchOn && m_punchOut > m_punchIn + 1e-6;
+        const double from = punch ? double(m_punchIn) : here;
+        if (!m_playing && m_preRoll > 0) {   // playback begins some bars before the recording
+            const int bar = std::max(0, tm0->barAt(from) - m_preRoll.load());
+            seekBeats(tm0->barStart(bar));
+        } else if (!m_playing && punch && here > from) {
+            seekBeats(from);
+        }
+        const i64 pos0 = m_pos.load();
+        const i64 fromFrame = i64(std::llround(tm0->beatToFrame(from)));
+        const i64 startFrame = std::max(fromFrame, pos0);
+        m_recStartBeat = tm0->frameToBeat(double(startFrame));
+        std::lock_guard<std::mutex> r(m_recMutex);
+        m_recSkip = startFrame - pos0;
+        m_recLimit = punch ? std::max<i64>(0, i64(std::llround(tm0->beatToFrame(m_punchOut))) - startFrame) : -1;
+        m_recSeen = 0;
+    }
     m_recPending.clear();
     m_recNotes.clear();
     { std::lock_guard<std::mutex> r(m_recMutex); m_recBuf.clear(); }
@@ -1053,7 +1075,8 @@ void Session::stopRecording() {
     if (!m_recording.exchange(false)) return;
     const bool audio = m_recAudio;
     if (audio && m_hooks.stopInput) m_hooks.stopInput();
-    const double endBeat = positionBeats();
+    double endBeat = positionBeats();
+    if (m_punchOn && m_punchOut > m_punchIn + 1e-6) endBeat = std::min(endBeat, double(m_punchOut));
     std::vector<float> take;
     { std::lock_guard<std::mutex> r(m_recMutex); take.swap(m_recBuf); }
     if (audio) dsp::applyRecordingOffset(take, long(std::lround(double(m_recOffsetMs.load()) * kSampleRate / 1000.0)));
@@ -1098,8 +1121,16 @@ void Session::stopRecording() {
 }
 
 void Session::pushRecorded(const std::vector<float>& stereo) {
+    float peak = 0.f;
+    for (float v : stereo) peak = std::max(peak, std::fabs(v));
+    m_inPeak = std::max(peak, m_inPeak.load() * 0.92f);
+    if (peak >= 0.999f) m_inClip = true;
     std::lock_guard<std::mutex> l(m_recMutex);
-    m_recBuf.insert(m_recBuf.end(), stereo.begin(), stereo.end());
+    const i64 n = i64(stereo.size() / 2);
+    const i64 lo = std::clamp<i64>(m_recSkip - m_recSeen, 0, n);
+    const i64 hi = m_recLimit < 0 ? n : std::clamp<i64>(m_recSkip + m_recLimit - m_recSeen, 0, n);
+    if (hi > lo) m_recBuf.insert(m_recBuf.end(), stereo.begin() + lo * 2, stereo.begin() + hi * 2);
+    m_recSeen += n;
 }
 
 // ------------------------------------------------------------------ rendering

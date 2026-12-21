@@ -375,6 +375,21 @@ public:
     double loopB() const { return m_loopB; }
     void masterPeaks(float& l, float& r) const;
     void setRecordingOffsetMs(int ms) { m_recOffsetMs = std::clamp(ms, -500, 500); }
+    // ---- Punch and pre-roll (v0.15; Recording15.cpp)
+    /// Punch In / Out: while it is on, a recording only keeps what lies between the two beats (the transport may run before and after it). With no
+    /// beats given the earlier ones stay. Recording is possible while the transport is already running and passes the punch-in.
+    void setPunch(bool on, double inBeat = -1, double outBeat = -1);
+    bool punchOn() const { return m_punchOn; }
+    double punchIn() const { return m_punchIn; }
+    double punchOut() const { return m_punchOut; }
+    bool punchDone() const;                                        // recording with punch on and the play position has passed the punch-out: the caller stops the recording
+    /// Pre-roll: when a recording starts with the transport stopped, playback begins this many bars before the recording start (0 .. 4); nothing is kept from the pre-roll.
+    void setPreRollBars(int bars) { m_preRoll = std::clamp(bars, 0, 4); }
+    int preRollBars() const { return m_preRoll; }
+    // ---- Input level (v0.15): the peak of the recorded input with a slow fall, and whether it reached full scale since the last reset (clipping)
+    float inputPeak() const { return m_inPeak; }
+    bool inputClipped() const { return m_inClip; }
+    void resetInputMeter() { m_inPeak = 0.f; m_inClip = false; }
     void playTestTone();
     void audition(const std::string& path);
     void stopAudition();
@@ -562,6 +577,12 @@ private:
     std::atomic<int> m_flush{0};   // bit 0: release synth notes, bit 1: reset every effect
     std::atomic<float> m_master{0.9f};
     std::atomic<int> m_recOffsetMs{0};
+    std::atomic<bool> m_punchOn{false};
+    std::atomic<double> m_punchIn{0.0}, m_punchOut{0.0};
+    std::atomic<int> m_preRoll{0};
+    std::atomic<float> m_inPeak{0.f};
+    std::atomic<bool> m_inClip{false};
+    i64 m_recSkip = 0, m_recLimit = -1, m_recSeen = 0;   // the part of the input that is kept, in input frames (guarded by m_recMutex)
     Region m_clip;                 // region clipboard (guarded by m_mutex)
     std::vector<Region> m_clipGroup;      // group clipboard: starts are relative to the earliest region (guarded by m_mutex)
     std::vector<int> m_clipGroupTrack;    // track offset of each region relative to the first one

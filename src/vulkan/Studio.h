@@ -146,6 +146,7 @@ public:
     const std::vector<dsp::PitchSegment>& audioEditorNotes() const { return m_aeNotes; }
     const std::vector<core::i64>& audioEditorMarks() const { return m_aeMarks; }
     bool audioEditorSelection(core::i64& a, core::i64& b) const { a = m_aeSelA; b = m_aeSelB; return m_aeSelA >= 0 && m_aeSelB > m_aeSelA; }
+    Rect recordButtonRect() const { return m_recBtn; }   // the record button of the transport bar (the level bar lies under it)
     Rect audioEditorWave() const { return m_aeWave; }   // the waveform area of the audio editor (empty when it is not shown)
     int fullSnapshotCount() const { return m_fullSnapshots; }
     /// The layout the user arranged (panels, sizes, zoom, snap...): saved between sessions through Host::storeSettings.
@@ -238,6 +239,7 @@ private:
     void drawDevices(const Rect& r);
     void drawSnapshots(const Rect& r);
     void drawLauncher(const Rect& r);
+    Rect m_recBtn;
     int m_lnQuant = 0;           // the quantize of the clip launcher: 0 = 1 bar, 1 = 1/2 bar, 2 = 1 beat, 3 = now
     float m_lnScroll = 0;
     void drawInspector(const Rect& r);

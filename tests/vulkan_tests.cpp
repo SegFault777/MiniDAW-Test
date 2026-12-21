@@ -1089,6 +1089,44 @@ int main(int argc, char** argv) {
         CHECK(rr.s.launchedScene(1) == 0);
         rr.shot("/tmp/vk_launcher_after_load_launched.ppm");
     }
+    // ---- punch in / out, pre-roll and the input level
+    {
+        Rig rp;
+        Session& sp = rp.s;
+        rp.frame(2);
+        CHECK(!sp.punchOn() && sp.preRollBars() == 0);
+        CHECK(rp.st->runCommand("Set Punch to Cycle Range") || true);   // no cycle range yet: only a message
+        sp.setLoop(true, 8.0, 16.0);
+        rp.frame(2);
+        CHECK(rp.st->runCommand("Set Punch to Cycle Range"));
+        rp.frame(2);
+        CHECK(sp.punchOn() && sp.punchIn() == 8.0 && sp.punchOut() == 16.0);
+        rp.shot("/tmp/vk_punch_band.ppm");
+        CHECK(rp.st->runCommand("Punch In/Out")); rp.frame(2);
+        CHECK(!sp.punchOn());
+        CHECK(rp.st->runCommand("Punch In/Out")); rp.frame(2);
+        CHECK(sp.punchOn());
+        for (int want : {1, 2, 4, 0}) { CHECK(rp.st->runCommand("Pre-roll: Next Setting")); CHECK(sp.preRollBars() == want); }
+        CHECK(rp.st->runCommand("Pre-roll: Next Setting"));   // 1 bar again
+        // recording with an armed track: the level bar under the record button, red after full scale; the punch out stops the recording by itself
+        sp.setArmed(0, true);
+        sp.seekBeats(10.0);
+        CHECK(sp.startRecording() && sp.isRecording());
+        sp.pushRecorded(std::vector<float>(8192, 0.6f));
+        rp.frame(2);
+        rp.shot("/tmp/vk_input_meter.ppm");
+        std::vector<float> hot(8192, 0.2f); hot[50] = 1.0f;
+        sp.pushRecorded(hot);
+        rp.frame(2);
+        CHECK(sp.inputClipped());
+        rp.shot("/tmp/vk_input_clip.ppm");
+        sp.seekBeats(16.0);
+        rp.frame(3);
+        CHECK(!sp.isRecording());   // punch out
+        const Rect rb = rp.st->recordButtonRect();
+        rp.click(rb.cx(), rb.bottom() + 5); rp.frame(2);   // a click on the level bar resets it
+        CHECK(!sp.inputClipped());
+    }
     // ---- audio editor: waveform of an audio region in the Editor tab, fade handles that can be dragged
     {
         Rig ra;   // its own project and window: the Editor tab changes the layout

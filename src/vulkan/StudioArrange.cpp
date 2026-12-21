@@ -211,6 +211,11 @@ void Studio::drawRuler() {
         dl.rrect({x0, strip.y + 1, std::max(2.f, x1 - x0), strip.h - 2}, 3, m_s.loopOn() ? withAlpha(loop, 200) : withAlpha(textMute, 120));
         if (x1 - x0 > 40) dl.textIn({x0, strip.y, x1 - x0, strip.h}, "CYCLE", m_s.loopOn() ? rgb(0x30, 0x20, 0x00) : textDim, {9, true}, Align::Center);
     }
+    if (m_s.punchIn() >= 0 && m_s.punchOut() > m_s.punchIn()) {   // punch range: a red band in the lower half of the strip
+        const float x0 = float(beatToX(m_s.punchIn())), x1 = float(beatToX(m_s.punchOut()));
+        const bool on = m_s.punchOn();
+        dl.rect({x0, strip.y + strip.h / 2, std::max(2.f, x1 - x0), strip.h / 2 - 1}, on ? withAlpha(record, 220) : withAlpha(textMute, 110));
+    }
     // bars and beats
     const double viewBeats = double(r.w) / m_ppb;
     const int bar0 = tm->barAt(m_scrollX), bar1 = tm->barAt(m_scrollX + viewBeats) + 1;
@@ -412,6 +417,13 @@ void Studio::drawLanes() {
         dl.rect({x0, L.y, x1 - x0, L.h}, withAlpha(loop, 18));
         dl.vline(x0, L.y, L.bottom(), withAlpha(loop, 160));
         dl.vline(x1, L.y, L.bottom(), withAlpha(loop, 160));
+    }
+    // punch range
+    if (m_s.punchOn() && m_s.punchOut() > m_s.punchIn()) {
+        const float x0 = float(beatToX(m_s.punchIn())), x1 = float(beatToX(m_s.punchOut()));
+        dl.rect({x0, L.y, x1 - x0, L.h}, withAlpha(record, 16));
+        dl.vline(x0, L.y, L.bottom(), withAlpha(record, 170));
+        dl.vline(x1, L.y, L.bottom(), withAlpha(record, 170));
     }
     // regions
     for (int ti = 0; ti < int(m_tracks.size()); ++ti) {

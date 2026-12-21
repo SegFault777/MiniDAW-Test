@@ -3648,10 +3648,168 @@ static void testV015LauncherSave() {
     CHECK(e.loadProject(file, &err) && e.sceneCount() == 2 && e.sceneName(0) == "Verse");   // loading replaces the scenes
 }
 
+// v0.15: Punch In / Out, pre-roll and the input level of a recording
+static void testV015Recording() {
+    auto ramp = [](size_t frames) { std::vector<float> v(frames * 2); for (size_t i = 0; i < frames; ++i) v[2 * i] = v[2 * i + 1] = float(i % 40000) / 80000.f; return v; };   // the value tells the input frame
+    auto feed = [](Session& s, const std::vector<float>& pcm) { for (size_t i = 0; i < pcm.size(); i += 8192) s.pushRecorded(std::vector<float>(pcm.begin() + long(i), pcm.begin() + long(std::min(pcm.size(), i + 8192)))); };
+    {   // punch: 4 .. 6 beats = 2 s .. 3 s at 120 bpm; the transport starts at 0 and the input runs for 5 s
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const int t = s.addTrack(TrackType::Audio);
+        s.setArmed(t, true);
+        s.seekBeats(0.0);
+        s.setPunch(true, 4.0, 6.0);
+        CHECK(s.punchOn() && s.punchIn() == 4.0 && s.punchOut() == 6.0);
+        CHECK(s.startRecording() && !s.punchDone());
+        const auto in = ramp(size_t(5 * kSampleRate));
+        feed(s, in);
+        s.stopRecording();
+        const auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions.size() == 1);
+        if (!sn[size_t(t)].regions.empty()) {
+            const Region& r = sn[size_t(t)].regions[0];
+            CHECK(std::fabs(r.start - 4.0) < 1e-9 && std::llabs(r.frames - kSampleRate) <= 1);
+            CHECK(r.audio->pcm[0] == in[size_t(2 * 2 * kSampleRate)] && r.audio->pcm[size_t(2 * (kSampleRate - 1))] == in[size_t(2 * (3 * kSampleRate - 1))]);
+        }
+        CHECK(!s.punchDone());   // not recording any more
+    }
+    {   // pre-roll: 2 bars before the recording at beat 16 (bar 4 counted from 0): the transport starts at beat 8, the first 4 s of input are not kept
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const int t = s.addTrack(TrackType::Audio);
+        s.setArmed(t, true);
+        s.setPreRollBars(2);
+        CHECK(s.preRollBars() == 2);
+        s.seekBeats(16.0);
+        CHECK(s.startRecording());
+        CHECK(std::fabs(s.positionBeats() - 8.0) < 1e-6);
+        const auto in = ramp(size_t(6 * kSampleRate));
+        feed(s, in);
+        s.stopRecording();
+        const auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions.size() == 1);
+        if (!sn[size_t(t)].regions.empty()) {
+            const Region& r = sn[size_t(t)].regions[0];
+            CHECK(std::fabs(r.start - 16.0) < 1e-9 && std::llabs(r.frames - 2 * kSampleRate) <= 1 && r.audio->pcm[0] == in[size_t(2 * 4 * kSampleRate)]);
+        }
+        s.setPreRollBars(9);
+        CHECK(s.preRollBars() == 4);
+        s.setPreRollBars(-3);
+        CHECK(s.preRollBars() == 0);
+    }
+    {   // pre-roll and punch together: punch 24 .. 26 beats, 1 bar of pre-roll: the transport starts at beat 20 (bar 5), 4 beats = 2 s are skipped
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const int t = s.addTrack(TrackType::Audio);
+        s.setArmed(t, true);
+        s.setPreRollBars(1);
+        s.setPunch(true, 24.0, 26.0);
+        s.seekBeats(0.0);
+        CHECK(s.startRecording() && std::fabs(s.positionBeats() - 20.0) < 1e-6);
+        const auto in = ramp(size_t(8 * kSampleRate));
+        feed(s, in);
+        s.stopRecording();
+        const auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions.size() == 1);
+        if (!sn[size_t(t)].regions.empty()) { const Region& r = sn[size_t(t)].regions[0]; CHECK(std::fabs(r.start - 24.0) < 1e-9 && std::llabs(r.frames - kSampleRate) <= 1 && r.audio->pcm[0] == in[size_t(2 * 2 * kSampleRate)]); }
+    }
+    {   // punch done: the play position reaches the punch-out
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        const int t = s.addTrack(TrackType::Audio);
+        s.setArmed(t, true);
+        s.setPunch(true, 4.0, 6.0);
+        s.seekBeats(4.0);
+        CHECK(s.startRecording() && !s.punchDone());
+        s.seekBeats(5.9);
+        CHECK(!s.punchDone());
+        s.seekBeats(6.0);
+        CHECK(s.punchDone());
+        s.setPunch(false);
+        CHECK(!s.punchDone() && s.punchIn() == 4.0 && s.punchOut() == 6.0);   // the beats stay
+        s.stopRecording();
+        s.setPunch(true, 8.0, 7.0);   // a range that is not one is ignored: the old beats stay
+        CHECK(s.punchIn() == 4.0 && s.punchOut() == 6.0);
+    }
+    {   // MIDI: only the notes played inside the punch range are kept, a held note is cut at the punch-out
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        s.setBpm(120);
+        const int t = s.addTrack(TrackType::Instrument);
+        s.setArmed(t, true);
+        s.setPunch(true, 4.0, 6.0);
+        s.seekBeats(3.0);
+        CHECK(s.startRecording());
+        s.noteOn(t, 60, 100); s.noteOff(t, 60);       // at beat 3: outside
+        s.seekBeats(4.5); s.noteOn(t, 62, 100);
+        s.seekBeats(5.5); s.noteOff(t, 62);
+        s.seekBeats(5.75); s.noteOn(t, 65, 100);      // held past the punch-out
+        s.seekBeats(7.0); s.noteOn(t, 64, 100);       // outside
+        s.stopRecording();
+        const auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions.size() == 1);
+        if (!sn[size_t(t)].regions.empty()) {
+            const Region& r = sn[size_t(t)].regions[0];
+            CHECK(r.midi && std::fabs(r.start - 4.0) < 1e-6 && r.notes.size() == 2);
+            if (r.notes.size() == 2) {
+                CHECK(r.notes[0].pitch == 62 && std::fabs(r.notes[0].start - 0.5) < 1e-3 && std::fabs(r.notes[0].length - 1.0) < 1e-3);
+                CHECK(r.notes[1].pitch == 65 && std::fabs(r.notes[1].start - 1.75) < 1e-3 && r.notes[1].start + r.notes[1].length <= 2.0 + 1e-3);
+            }
+        }
+    }
+    {   // the input level and clipping
+        Session s;
+        s.resetInputMeter();
+        CHECK(s.inputPeak() == 0.f && !s.inputClipped());
+        s.pushRecorded(std::vector<float>(2048, 0.5f));
+        CHECK(std::fabs(s.inputPeak() - 0.5f) < 1e-6f && !s.inputClipped());
+        s.pushRecorded(std::vector<float>(2048, 0.f));
+        CHECK(s.inputPeak() < 0.5f && s.inputPeak() > 0.3f);   // a slow fall
+        std::vector<float> hot(2048, 0.1f);
+        hot[100] = -1.0f;
+        s.pushRecorded(hot);
+        CHECK(s.inputClipped() && s.inputPeak() >= 0.999f);
+        s.resetInputMeter();
+        CHECK(!s.inputClipped() && s.inputPeak() == 0.f);
+    }
+    {   // punch and pre-roll are saved with the project; a project without them loads with both off
+        Session a;
+        a.setPunch(true, 8.0, 12.0);
+        a.setPreRollBars(2);
+        std::string err;
+        makeDirs(tmpDir() + "/punchsave");
+        CHECK(a.saveProject(tmpDir() + "/punchsave/p.mdaw", &err));
+        Session b;
+        b.setPreRollBars(4);
+        CHECK(b.loadProject(tmpDir() + "/punchsave/p.mdaw", &err));
+        CHECK(b.punchOn() && b.punchIn() == 8.0 && b.punchOut() == 12.0 && b.preRollBars() == 2);
+        Session c;
+        CHECK(c.saveProject(tmpDir() + "/punchsave/q.mdaw", &err));
+        c.setPunch(true, 1.0, 2.0); c.setPreRollBars(3);
+        CHECK(c.loadProject(tmpDir() + "/punchsave/q.mdaw", &err) && !c.punchOn() && c.preRollBars() == 0);
+    }
+    {   // without punch and pre-roll a recording is kept whole, as before
+        Session s;
+        for (int i = s.trackCount() - 1; i >= 0; --i) s.removeTrack(i);
+        const int t = s.addTrack(TrackType::Audio);
+        s.setArmed(t, true);
+        s.seekBeats(2.0);
+        CHECK(s.startRecording() && std::fabs(s.positionBeats() - 2.0) < 1e-9);
+        const auto in = ramp(size_t(2 * kSampleRate));
+        feed(s, in);
+        s.stopRecording();
+        const auto sn = s.snapshot();
+        CHECK(sn[size_t(t)].regions.size() == 1 && std::fabs(sn[size_t(t)].regions[0].start - 2.0) < 1e-9 && sn[size_t(t)].regions[0].frames == 2 * kSampleRate);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher(); testV015LauncherSave();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher(); testV015LauncherSave(); testV015Recording();
     std::printf("core fails=%d\n", fails);
     return fails;
 }
