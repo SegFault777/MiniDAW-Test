@@ -1127,6 +1127,14 @@ int main(int argc, char** argv) {
         rp.click(rb.cx(), rb.bottom() + 5); rp.frame(2);   // a click on the level bar resets it
         CHECK(!sp.inputClipped());
     }
+    // ---- About MiniDAW: the wordmark and the Vulkan logo
+    {
+        Rig rb;
+        rb.frame(2);
+        CHECK(rb.st->runCommand("About MiniDAW"));
+        rb.frame(3);
+        rb.shot("/tmp/vk_about.ppm");
+    }
     // ---- audio editor: waveform of an audio region in the Editor tab, fade handles that can be dragged
     {
         Rig ra;   // its own project and window: the Editor tab changes the layout

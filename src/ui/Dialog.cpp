@@ -37,13 +37,13 @@ Dialog::Dialog(std::string title, Values fields, std::function<void(const Values
 
 void Dialog::layout() {
     int h = kTitleH + kFooterH + 12;
-    for (const Field& f : m_fields) h += f.kind == Field::Label ? 40 : kRowH;
+    for (const Field& f : m_fields) h += f.height(kRowH);
     m_panel = {(m_sw - kPanelW) / 2, std::max(10, (m_sh - h) / 3), kPanelW, h};
     m_rows.clear();
     int y = m_panel.y + kTitleH + 6;
     for (const Field& f : m_fields) {
-        const int rh = f.kind == Field::Label ? 40 : kRowH;
-        if (f.kind == Field::Label) m_rows.push_back({m_panel.x + 20, y, kPanelW - 40, rh});
+        const int rh = f.height(kRowH);
+        if (f.kind == Field::Label || f.kind == Field::Picture) m_rows.push_back({m_panel.x + 20, y, kPanelW - 40, rh});
         else if (f.kind == Field::Button) m_rows.push_back({m_panel.x + 20 + kLabelW, y + 3, kPanelW - 40 - kLabelW, rh - 6});
         else m_rows.push_back({m_panel.x + 20 + kLabelW, y + 4, kPanelW - 40 - kLabelW, rh - 8});
         y += rh;
@@ -87,6 +87,12 @@ void Dialog::paint(Canvas& c) {
         const Rect r = m_rows[i];
         const bool focus = int(i) == m_focus;
         if (f.kind == Field::Label) { c.textIn(r, f.text, kDim, Font::Regular11); continue; }
+        if (f.kind == Field::Picture && f.image) {
+            const int ix = r.x + (r.w - f.image->w) / 2, iy = r.y + (r.h - f.image->h) / 2;
+            if (f.card) c.fillRoundRect({ix - 14, iy - 8, f.image->w + 28, f.image->h + 16}, 8, rgba(255, 255, 255));
+            drawLogo(c, *f.image, ix, iy);
+            continue;
+        }
         c.textIn({m_panel.x + 20, r.y, kLabelW - 8, r.h}, f.label, kText, Font::Regular11);
         switch (f.kind) {
         case Field::Number: {

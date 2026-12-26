@@ -2,6 +2,7 @@
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the frame loop, window layout, menu bar, transport, status bar, keyboard shortcuts, command registry and palette.
+#include "LogoDraw.h"
 #include "IconFont.h"
 #include "Studio.h"
 #include <algorithm>
@@ -266,7 +267,8 @@ void Studio::drawMenuBar() {
     // brand
     const Rect brand{m_rMenu.x + 10, m_rMenu.y + 5, 74, 18};
     m_dl->rrect(brand, 5, accentDim);
-    m_dl->textIn(brand, "MiniDAW", rgb(0xd8, 0xe4, 0xff), bold, Align::Center);
+    drawLogo(*m_dl, logo::kIconSmall, brand.x, brand.y);
+    m_dl->textIn({brand.x + 19, brand.y, brand.w - 20, brand.h}, "MiniDAW", rgb(0xd8, 0xe4, 0xff), {11, true}, Align::Center);
     std::vector<TopMenu> menus;
     for (const char* cat : {"File", "Edit", "Track", "Region", "MIDI", "Audio", "Mix", "View", "Transport", "Help"}) {
         const std::string c = cat;

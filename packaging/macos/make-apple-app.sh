@@ -32,6 +32,7 @@ for s in (16, 32, 128, 256, 512):
 PY
 iconutil -c icns "$tmp/icon.iconset" -o "$app/Contents/Resources/MiniDAW.icns"
 cp "$root/LICENSE" "$root/THIRD-PARTY.md" "$app/Contents/Resources/"
+cp "$root/resources/logos/MiniDAW.png" "$root/resources/logos/MiniDAW_Word.png" "$root/resources/logos/MiniDAW_Word_Black.png" "$root/resources/logos/forMET_B.png" "$root/resources/logos/forMET_W.png" "$app/Contents/Resources/"
 codesign --force --deep --sign - "$app"
 mkdir -p "$out"
 ditto -c -k --keepParent "$app" "$out/MiniDAW-$version-apple-macos-universal-portable.zip"

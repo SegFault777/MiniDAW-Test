@@ -15,6 +15,9 @@ struct MiniDAWApp: App {
                 .frame(minWidth: 960, minHeight: 560)
         }
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About MiniDAW") { About.show() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open...") { Panels.openProject(engine) }.keyboardShortcut("o")
                 Button("Save") { if let url = engine.projectURL { engine.save(to: url) } else { Panels.saveProject(engine) } }.keyboardShortcut("s")
@@ -39,6 +42,28 @@ struct MiniDAWApp: App {
         Settings {
             SettingsView().environmentObject(engine)
         }
+    }
+}
+
+/// About MiniDAW: the wordmark and "for Metal" (copied into the app bundle by packaging/macos/make-apple-app.sh).
+enum About {
+    static func show() {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.spacing = 10
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        for (name, width) in [(dark ? "MiniDAW_Word" : "MiniDAW_Word_Black", CGFloat(260)), (dark ? "forMET_W" : "forMET_B", CGFloat(180))] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "png"), let image = NSImage(contentsOf: url), image.size.width > 0 else { continue }
+            image.size = NSSize(width: width, height: width * image.size.height / image.size.width)
+            stack.addArrangedSubview(NSImageView(image: image))
+        }
+        stack.frame = NSRect(x: 0, y: 0, width: 280, height: 160)
+        let alert = NSAlert()
+        alert.messageText = "MiniDAW"
+        alert.informativeText = "Apple edition, drawn with Metal. GPL-3.0-or-later.\nMetal is a trademark of Apple Inc.\nMiniDAW logo \u{00A9} SegFault777, CC BY-NC-SA 4.0."
+        if let url = Bundle.main.url(forResource: "MiniDAW", withExtension: "png"), let icon = NSImage(contentsOf: url) { alert.icon = icon }
+        alert.accessoryView = stack
+        alert.runModal()
     }
 }
 

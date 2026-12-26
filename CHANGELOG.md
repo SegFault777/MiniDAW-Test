@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip13: the MiniDAW logo)
+- The logo and wordmark by SegFault777 (CC BY-NC-SA 4.0, `resources/logos/`) are used in About MiniDAW, the README, the program icon (`resources/app.ico`, also the source of the Linux and macOS icons), the Windows installers (wizard images and setup icon) and inside the program (menu bar of the Vulkan version, control bar of the Native version, window icon of the Qt version).
+- About MiniDAW shows what the edition is built on with MiniDAW's own wordmarks (`for Vulkan`, `for Qt`, `for Metal` in the Apple app, `for Win32` in the Native version); no logo of another company is used. Trademark notices for the names are in About and in THIRD-PARTY.md.
+- `tools/gen_logos.py` makes `src/ui/LogoData.h` (the logos as runs of pixels, so no renderer needs image support), the icon and the installer images from the PNG files.
+- Fixed: the Windows icon resource was named `IDI_ICON1` while the windows load resource 1, so they had no icon of their own.
+- Not tried: the Qt, Apple and installer changes were not compiled here (no Qt, no Mac, no Inno Setup).
+
 ### Added (wip12: punch, pre-roll, input level)
 - **Punch In / Out** (`Session::setPunch`, `src/core/Recording15.cpp`; *Transport > Punch In/Out*, *Set Punch to Cycle Range*): while it is on, a recording keeps only what lies between the two beats. The transport may start earlier and run on; an audio recording drops the input before the punch-in and after the punch-out (counted in input frames from where the transport started), a MIDI recording ignores notes played outside and cuts a held note at the punch-out; the new region starts at the punch-in. The play position reaching the punch-out stops the recording by itself (`punchDone()`, checked every frame by the Vulkan UI). The range is shown as a red band in the strip above the ruler and a red tint with two lines in the lanes.
 - **Pre-roll** (`Session::setPreRollBars`, *Transport > Pre-roll: Next Setting*: off / 1 / 2 / 4 bars): when a recording starts with the transport stopped, playback begins that many bars before the recording start (the punch-in if punch is on); nothing from the pre-roll is kept. It works together with the count-in and with punch.

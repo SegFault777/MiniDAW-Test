@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/MiniDAW_Word.png">
+    <img alt="MiniDAW" src="docs/assets/MiniDAW_Word_Black.png" width="520">
+  </picture>
+</p>
+
 # MiniDAW
 
 A lightweight, fast digital audio workstation for Windows, written without any UI framework (its own
@@ -290,6 +297,10 @@ Issues and pull requests are welcome. Please keep the DSP code free of Qt depend
 comments in English. `bash tests/run.sh` runs the DSP unit tests (no Qt required). By contributing you agree that your work is licensed under the GPL.
 
 ## License
+
+The MiniDAW logo and wordmark are (c) SegFault777 under [CC BY-NC-SA 4.0](resources/logos/LICENSE.md); they are not covered by the GPL.
+Qt, Vulkan, Metal, Windows and Win32 are trademarks of their owners ([THIRD-PARTY.md](THIRD-PARTY.md)).
+
 
 MiniDAW is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3 of the

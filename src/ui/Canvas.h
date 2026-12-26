@@ -11,6 +11,8 @@
 
 namespace core { class TranslationTable; }
 
+#include "LogoData.h"
+
 namespace ui {
 
 using Rgba = std::uint32_t;   // 0xAARRGGBB
@@ -102,5 +104,13 @@ private:
     std::vector<Rect> m_clips;
     Rect m_clip;
 };
+
+/// Draws a logo of LogoData.h (runs of pixels).
+inline void drawLogo(Canvas& c, const logo::Image& im, int x, int y) {
+    for (std::size_t i = 0; i < im.count; ++i) {
+        const logo::Run& r = im.runs[i];
+        c.fillRect({x + r.x, y + r.y, r.n, 1}, r.argb);
+    }
+}
 
 }  // namespace ui

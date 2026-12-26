@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
+#include <QIcon>
+#include "LogoQt.h"
 #include "MainWindow.h"
 #include "Theme.h"
 #include "Translator.h"
@@ -33,6 +35,7 @@ int main(int argc, char** argv) {
     app.setApplicationName("MiniDAW");
     app.setApplicationVersion(MINIDAW_VERSION);
     app.setOrganizationName("MiniDAW");
+    app.setWindowIcon(QIcon(logoPixmap(logo::kIcon)));
     theme::apply(app);
     // The language must be installed before any widget is created so that every tr() call sees it.
     i18n::install(QSettings().value("ui/language", "auto").toString());

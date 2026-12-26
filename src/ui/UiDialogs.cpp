@@ -269,7 +269,11 @@ void NativeUi::dlgAux(int bus) {
 }
 
 void NativeUi::dlgAbout() {
-    openDialog(std::make_unique<Dialog>("About MiniDAW", Dialog::Values{Field::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."), Field::note("Qt-free native version. GPL-3.0-or-later. Fonts: Liberation Sans (SIL OFL).")}, nullptr, "Close", false));
+    openDialog(std::make_unique<Dialog>("About MiniDAW", Dialog::Values{Field::picture(logo::kWordmark),
+        Field::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."), Field::picture(logo::kForWin32),
+        Field::note("Qt-free native version. GPL-3.0-or-later. Fonts: Liberation Sans (SIL OFL)."),
+        Field::note("Windows and Win32 are trademarks of the Microsoft group of companies."),
+        Field::note("MiniDAW logo (c) SegFault777, CC BY-NC-SA 4.0.")}, nullptr, "Close", false));
 }
 
 void NativeUi::dlgRename() {

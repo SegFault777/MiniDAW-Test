@@ -3,6 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "MainWindow.h"
 
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QVBoxLayout>
+#include "LogoQt.h"
 #include <QAbstractSpinBox>
 #include <QActionGroup>
 #include <QApplication>
@@ -1201,16 +1206,38 @@ void MainWindow::exportDialog() {
 }
 
 void MainWindow::about() {
-    QMessageBox::about(this, tr("About MiniDAW"),
-        tr("<h3>MiniDAW %1</h3>"
-           "<p>A lightweight digital audio workstation inspired by the workflow of Logic Pro.</p>"
-           "<p>Copyright &copy; 2026 MiniDAW contributors.<br>"
-           "This program is free software: you can redistribute it and/or modify it under the terms of the "
-           "GNU General Public License as published by the Free Software Foundation, either version 3 of the "
-           "License, or (at your option) any later version. It comes with ABSOLUTELY NO WARRANTY.</p>"
-           "<p>MiniDAW is an independent project and is not affiliated with or endorsed by Apple Inc. "
-           "VST is a trademark of Steinberg Media Technologies GmbH.</p>")
-            .arg(MINIDAW_VERSION));
+    QDialog d(this);
+    d.setWindowTitle(tr("About MiniDAW"));
+    auto* lay = new QVBoxLayout(&d);
+    auto picture = [&](const logo::Image& im, const char* style) {
+        auto* l = new QLabel(&d);
+        l->setPixmap(logoPixmap(im));
+        l->setAlignment(Qt::AlignCenter);
+        l->setStyleSheet(QString::fromLatin1(style));
+        lay->addWidget(l, 0, Qt::AlignHCenter);
+    };
+    auto words = [&](const QString& html) {
+        auto* l = new QLabel(html, &d);
+        l->setWordWrap(true);
+        lay->addWidget(l);
+    };
+    picture(logo::kWordmark, "background: #252429; border-radius: 8px; padding: 6px;");
+    words(tr("<h3>MiniDAW %1</h3>"
+             "<p>A lightweight digital audio workstation inspired by the workflow of Logic Pro.</p>"
+             "<p>Copyright &copy; 2026 MiniDAW contributors.<br>"
+             "This program is free software: you can redistribute it and/or modify it under the terms of the "
+             "GNU General Public License as published by the Free Software Foundation, either version 3 of the "
+             "License, or (at your option) any later version. It comes with ABSOLUTELY NO WARRANTY.</p>")
+              .arg(MINIDAW_VERSION));
+    picture(logo::kForQt, "background: #252429; border-radius: 8px; padding: 6px;");
+    words(tr("Qt is a registered trademark of The Qt Company Ltd. and its subsidiaries."));
+    words(tr("The MiniDAW logo is &copy; SegFault777, CC BY-NC-SA 4.0. MiniDAW is an independent project and is not affiliated "
+             "with or endorsed by Apple Inc. VST is a trademark of Steinberg Media Technologies GmbH."));
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok, &d);
+    connect(box, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+    lay->addWidget(box);
+    d.setMinimumWidth(440);
+    d.exec();
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {

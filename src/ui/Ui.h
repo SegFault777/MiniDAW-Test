@@ -57,6 +57,7 @@ struct MenuItem {
 
 class NativeUi {
 public:
+    void showAbout() { dlgAbout(); }   // Help > About MiniDAW
     explicit NativeUi(core::Session& s, Host host = {});
 
     void resize(int w, int h) { m_winW = w; m_h = h; relayout(); }

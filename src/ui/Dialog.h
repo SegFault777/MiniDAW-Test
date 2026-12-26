@@ -7,12 +7,13 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "LogoData.h"
 #include "Canvas.h"
 
 namespace ui {
 
 struct Field {
-    enum Kind { Number, Slider, Check, Choice, Text, Label, Button } kind = Number;
+    enum Kind { Number, Slider, Check, Choice, Text, Label, Button, Picture } kind = Number;
     std::string label;
     double value = 0, min = 0, max = 100, step = 1;
     int decimals = 0;
@@ -23,6 +24,10 @@ struct Field {
     std::string text;
     std::function<void()> onPress;   ///< Button fields run this
     bool closes = false;             ///< ... and the dialog closes afterwards when true
+    const logo::Image* image = nullptr;   ///< Picture fields: a logo, centred
+    bool card = false;                    ///< ... on a white card
+    int height(int rowH) const { return kind == Picture && image ? image->h + (card ? 26 : 10) : kind == Label ? 40 : rowH; }
+    static Field picture(const logo::Image& im, bool onCard = false) { Field f; f.kind = Picture; f.image = &im; f.card = onCard; return f; }
 
     static Field number(std::string label, double v, double lo, double hi, double step = 1, int decimals = 0, std::string suffix = {});
     static Field slider(std::string label, double v, double lo, double hi, int decimals = 2, std::string suffix = {});

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the modal parameter dialog and every dialog built on it, plus the file commands.
+#include <cmath>
+#include "LogoDraw.h"
 #include "IconFont.h"
 #include "../core/LogicImport.h"
 #include <algorithm>
@@ -42,6 +44,19 @@ void Studio::openDialog(const std::string& title, std::vector<DlgField> fields, 
     m_dlg.okLabel = okLabel;
 }
 
+float DlgField::height() const {
+    if (kind == Picture && image) return float(image->h) + (card ? 26.f : 10.f);
+    return kind == Label ? 28.f : 34.f;
+}
+
+DlgField DlgField::picture(const logo::Image& im, bool onCard) {
+    DlgField f;
+    f.kind = Picture;
+    f.image = &im;
+    f.card = onCard;
+    return f;
+}
+
 void Studio::finishDialog(bool ok) {
     if (!m_dlg.open) return;
     auto cb = m_dlg.onOk;
@@ -56,7 +71,7 @@ void Studio::drawDialog() {
     DrawList& dl = *m_dl;
     dl.rect({0, 0, dl.width(), dl.height()}, withAlpha(rgb(0, 0, 0), 140));
     float rows = 0;
-    for (const DlgField& f : m_dlg.fields) rows += f.kind == DlgField::Label ? 28.f : 34.f;
+    for (const DlgField& f : m_dlg.fields) rows += f.height();
     const float W = std::min(480.f, dl.width() - 40), H = std::min(rows + 112.f, dl.height() - 60);
     const Rect panel{(dl.width() - W) * 0.5f, (dl.height() - H) * 0.5f - 10, W, H};
     dl.shadow(panel, 12, 20, withAlpha(rgb(0, 0, 0), 170));
@@ -70,13 +85,19 @@ void Studio::drawDialog() {
     float y = body.y + 6 - m_dlg.scroll;
     int idx = 0;
     for (DlgField& f : m_dlg.fields) {
-        const float h = f.kind == DlgField::Label ? 28.f : 34.f;
+        const float h = f.height();
         const Rect row{panel.x + 20, y, W - 40, h - 4};
         y += h;
         ++idx;
         if (row.bottom() < body.y || row.y > body.bottom()) continue;
         const Id fid = id("dlg-field", idx);
         if (f.kind == DlgField::Label) { dl.textIn(row, tr(f.text), textDim, small); continue; }
+        if (f.kind == DlgField::Picture && f.image) {
+            const float ix = std::floor(row.x + (row.w - float(f.image->w)) * 0.5f), iy = std::floor(row.y + (row.h - float(f.image->h)) * 0.5f);
+            if (f.card) dl.rrect({ix - 14, iy - 8, float(f.image->w) + 28, float(f.image->h) + 16}, 8, rgb(0xff, 0xff, 0xff));
+            drawLogo(dl, *f.image, ix, iy);
+            continue;
+        }
         const float lw = f.kind == DlgField::Check ? 0.f : std::min(190.f, row.w * 0.42f);
         if (lw > 0) dl.textIn({row.x, row.y, lw - 8, row.h}, tr(f.label), text, normal);
         const Rect c{row.x + lw, row.y, row.w - lw, row.h};
@@ -580,7 +601,10 @@ void Studio::dlgAux(int bus) {
 }
 
 void Studio::dlgAbout() {
-    openDialog("About MiniDAW", {DlgField::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."), DlgField::note("Vulkan user interface. GPL-3.0-or-later."),
+    openDialog("About MiniDAW", {DlgField::picture(logo::kWordmark), DlgField::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."),
+                                 DlgField::note("Vulkan user interface. GPL-3.0-or-later."), DlgField::picture(logo::kForVulkan),
+                                 DlgField::note("Vulkan is a registered trademark of the Khronos Group Inc."),
+                                 DlgField::note("MiniDAW logo (c) SegFault777, CC BY-NC-SA 4.0."),
                                  DlgField::note(fmt(m_host.portable ? "Portable mode: settings are kept in %1." : "Settings are kept in %1.", m_host.dataDir + "\\vulkan-settings.ini"))}, nullptr, "Close");
 }
 

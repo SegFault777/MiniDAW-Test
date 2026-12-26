@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "../ui/LogoData.h"
 #include "../core/I18n.h"
 #include "../core/MidiOps.h"
 #include "../core/Session.h"
@@ -57,7 +58,7 @@ struct Command {
 
 /// One row of a parameter dialog.
 struct DlgField {
-    enum Kind { Number, Slider, Check, Choice, Text, Label } kind = Number;
+    enum Kind { Number, Slider, Check, Choice, Text, Label, Picture } kind = Number;
     std::string label;
     double value = 0, min = 0, max = 100, step = 1;
     int decimals = 0;
@@ -72,6 +73,10 @@ struct DlgField {
     static DlgField choice(std::string l, std::vector<std::string> items, int index);
     static DlgField input(std::string l, std::string text);
     static DlgField note(std::string text);
+    static DlgField picture(const logo::Image& im, bool onCard = false);   // a centred logo; 'onCard' puts a white card behind it
+    const logo::Image* image = nullptr;
+    bool card = false;
+    float height() const;
 };
 
 enum class Tool { Pointer, Pencil, Scissors, Eraser, Mute };

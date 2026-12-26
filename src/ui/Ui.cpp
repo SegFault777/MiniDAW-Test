@@ -100,8 +100,7 @@ void NativeUi::drawControlBar(Canvas& c) {
     c.fillGradient(bar, rgba(50, 55, 66), rgba(36, 39, 47));
     c.hline(0, m_winW - 1, bar.bottom() - 1, kLine);
     // application mark
-    c.fillRoundRect({14, 13, 28, 28}, 8, kAccent);
-    c.text(28, 20, "M", rgba(12, 40, 36), Font::Bold13, Align::Center);
+    drawLogo(c, logo::kIconBar, 14, 13);
     c.text(52, 14, "MiniDAW", kText, Font::Bold13);
     c.text(52, 30, m_s.projectPath().empty() ? "Untitled" : m_s.projectPath().substr(m_s.projectPath().find_last_of("/\\") + 1), kDim, Font::Regular11);
 
