@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip14: loop recording takes)
+- With the cycle on, an audio recording that passes the end of the loop becomes one take per pass, each a region of its own on the track (`Session::addLoopTakes`). The newest complete pass plays; the others are muted and lie under it, ready for Quick Swipe Comping (`swipeComp`). One undo step for the whole recording. Not with punch, and MIDI recording is unchanged.
+- Tests: `testV015LoopTakes` (two and a half passes, a start in the middle of the loop, no complete pass, one take when the loop end is not reached or punch is on; ASan/UBSan clean) and a loop recording in the Vulkan UI test.
+
 ### Added (wip13: the MiniDAW logo)
 - The logo and wordmark by SegFault777 (CC BY-NC-SA 4.0, `resources/logos/`) are used in About MiniDAW, the README, the program icon (`resources/app.ico`, also the source of the Linux and macOS icons), the Windows installers (wizard images and setup icon) and inside the program (menu bar of the Vulkan version, control bar of the Native version, window icon of the Qt version).
 - About MiniDAW shows what the edition is built on with MiniDAW's own wordmarks (`for Vulkan`, `for Qt`, `for Metal` in the Apple app, `for Win32` in the Native version); no logo of another company is used. Trademark notices for the names are in About and in THIRD-PARTY.md.

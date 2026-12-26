@@ -1127,7 +1127,24 @@ int main(int argc, char** argv) {
         rp.click(rb.cx(), rb.bottom() + 5); rp.frame(2);   // a click on the level bar resets it
         CHECK(!sp.inputClipped());
     }
-    // ---- About MiniDAW: the wordmark and the Vulkan logo
+    // ---- loop recording: every pass of the cycle is a take on the track
+    {
+        Rig rt;
+        rt.frame(2);
+        rt.s.setArmed(0, true);
+        rt.s.setLoop(true, 4.0, 8.0);
+        rt.s.seekBeats(4.0);
+        const std::size_t before = rt.s.snapshot()[0].regions.size();
+        CHECK(rt.s.startRecording());
+        std::vector<float> in(std::size_t(rt.s.beatToFrame(8.0) - rt.s.beatToFrame(4.0)) * 2 * 2, 0.f);   // two passes
+        for (std::size_t i = 0; i < in.size(); ++i) in[i] = 0.3f * std::sin(float(i) * 0.02f);
+        rt.s.pushRecorded(in);
+        rt.s.stopRecording();
+        rt.frame(3);
+        CHECK(rt.s.snapshot()[0].regions.size() == before + 2);
+        rt.shot("/tmp/vk_loop_takes.ppm");
+    }
+    // ---- About MiniDAW: the wordmark and the "for Vulkan" wordmark
     {
         Rig rb;
         rb.frame(2);

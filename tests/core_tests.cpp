@@ -3806,10 +3806,63 @@ static void testV015Recording() {
     }
 }
 
+// v0.15: loop recording - every pass of the cycle is a take
+static void testV015LoopTakes() {
+    auto run = [](double startBeat, double seconds, bool punch) {
+        auto s = std::make_unique<Session>();
+        for (int i = s->trackCount() - 1; i >= 0; --i) s->removeTrack(i);
+        s->setBpm(120);
+        const int t = s->addTrack(TrackType::Audio);
+        s->setArmed(t, true);
+        s->setLoop(true, 4.0, 8.0);   // 2 s of loop
+        if (punch) s->setPunch(true, 4.0, 8.0);
+        s->seekBeats(startBeat);
+        s->startRecording();
+        std::vector<float> in(size_t(seconds * kSampleRate) * 2);
+        for (size_t i = 0; i < in.size() / 2; ++i) in[2 * i] = in[2 * i + 1] = float(i % 40000) / 80000.f;
+        s->pushRecorded(in);
+        s->stopRecording();
+        return s;
+    };
+    auto regions = [](Session& s) { return s.snapshot()[0].regions; };
+    {   // 5 s from the start of the loop: two complete passes and half of a third; the second (newest complete) plays
+        auto s = run(4.0, 5.0, false);
+        const auto r = regions(*s);
+        CHECK(r.size() == 3);
+        if (r.size() == 3) {
+            CHECK(r[0].frames == 2 * kSampleRate && r[1].frames == 2 * kSampleRate && r[2].frames == kSampleRate);
+            CHECK(r[0].start == 4.0 && r[1].start == 4.0 && r[2].start == 4.0);
+            CHECK(r[0].mute && !r[1].mute && r[2].mute);
+            CHECK(r[1].audio->pcm[0] == float((2 * kSampleRate) % 40000) / 80000.f);
+        }
+        const std::size_t d = s->undoDepth();
+        s->undo();
+        CHECK(regions(*s).empty() && s->undoDepth() == d - 1);
+    }
+    {   // starting in the middle of the loop: the first take begins there, the complete pass plays
+        auto s = run(6.0, 4.0, false);
+        const auto r = regions(*s);
+        CHECK(r.size() == 3);
+        if (r.size() == 3) CHECK(r[0].start == 6.0 && r[0].frames == kSampleRate && r[0].mute && !r[1].mute && r[1].start == 4.0 && r[2].mute);
+    }
+    {   // no complete pass: two parts that do not overlap both play
+        auto s = run(6.0, 1.5, false);
+        const auto r = regions(*s);
+        CHECK(r.size() == 2);
+        if (r.size() == 2) CHECK(!r[0].mute && !r[1].mute && r[1].start == 4.0 && r[1].frames == kSampleRate / 2);
+    }
+    {   // the loop end was never reached, or punch is on: one ordinary take
+        auto s = run(4.0, 1.5, false);
+        CHECK(regions(*s).size() == 1 && !regions(*s)[0].mute);
+        auto p = run(4.0, 5.0, true);
+        CHECK(regions(*p).size() == 1);
+    }
+}
+
 int main() {
     testJson(); testText(); testWav(); testSaveLoad(); testUndo(); testClipboardAndDuplicate(); testAutosave();
     testExport(); testBounce(); testAutomationPan(); testMidiOps(); testMidiOps2(); testSessionRegions(); testSessionTransforms();
-    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher(); testV015LauncherSave(); testV015Recording();
+    testMidiOps3(); testTempoDetect(); testRegionCommands(); testConvertPattern(); testSessionNewTransforms(); testV09(); testV012(); testAppPaths(); testFileTypes(); testAiff(); testMoveRegions(); testRevisionAndPeaks(); testMixerGroups(); testMidiChannels(); testJsonNumbers(); testDenormalGuard(); testTrimAudioRegion(); testCoalescedUndo(); testMidiInterchange(); testExportFormats2(); testResampler(); testId3(); testExportFormats(); testExportMp3AndStems(); testStemsMasterEffects(); testMidiImportOptions(); testMp3Gapless(); testLogicPackage(); testBplistAndLogicChunks(); testLogicFixtures(); testLogicTrackNames(); testV013Features(); testV013Big(); testV014InsertDeleteAutomationTempo(); testV014MixingLoops(); testV014BuiltinInstruments(); testV014Functions(); testV015Package(); testV015Automation(); testV015WaveEdit(); testV015BeatMarkers(); testV015Pitch(); testV015VocalToMidi(); testV015ScaleAndVibrato(); testV015Formants(); testV015SyllablesTransients(); testV015Launcher(); testV015LauncherSave(); testV015Recording(); testV015LoopTakes();
     std::printf("core fails=%d\n", fails);
     return fails;
 }

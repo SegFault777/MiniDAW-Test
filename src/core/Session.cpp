@@ -1071,6 +1071,45 @@ bool Session::startRecording() {
     return true;
 }
 
+/// Splits a recording made over the cycle into one take per pass. Returns false (and adds nothing) when the recording never reached the end
+/// of the loop. Called with the mutex held.
+bool Session::addLoopTakes(Track& track, const std::vector<float>& take, const dsp::TempoMap& tm) {
+    const i64 fa = i64(std::llround(tm.beatToFrame(m_loopA))), fb = i64(std::llround(tm.beatToFrame(m_loopB)));
+    const i64 f0 = i64(std::llround(tm.beatToFrame(m_recStartBeat)));
+    const i64 total = i64(take.size() / 2), loopLen = fb - fa, first = fb - f0, shortest = kSampleRate / 10;
+    if (loopLen < shortest || first <= 0 || total < first + shortest) return false;
+    struct Pass { i64 from, length; double start; };
+    std::vector<Pass> passes{{0, first, m_recStartBeat}};
+    for (i64 at = first; total - at >= shortest; at += loopLen) passes.push_back({at, std::min(loopLen, total - at), m_loopA});
+    std::vector<Region> regions;
+    for (size_t k = 0; k < passes.size(); ++k) {
+        auto data = std::make_shared<AudioData>();
+        data->name = track.name + " take " + std::to_string(k + 1);
+        data->pcm.assign(take.begin() + passes[k].from * 2, take.begin() + (passes[k].from + passes[k].length) * 2);
+        computePeaks(*data);
+        Region r;
+        r.start = passes[k].start;
+        r.name = data->name;
+        r.source = r.audio = data;
+        r.frames = r.srcFrames = data->frames();
+        r.mute = true;
+        regions.push_back(std::move(r));
+    }
+    // what plays: the longest passes first (the newest of equal ones), as long as they do not lie on one that already plays
+    std::vector<size_t> order(regions.size());
+    for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return passes[a].length != passes[b].length ? passes[a].length > passes[b].length : a > b; });
+    std::vector<std::pair<i64, i64>> used;   // frames on the timeline
+    for (size_t k : order) {
+        const i64 s0 = passes[k].start == m_loopA ? fa : f0, e0 = s0 + passes[k].length;
+        bool free = true;
+        for (const auto& u : used) if (s0 < u.second && e0 > u.first) free = false;
+        if (free) { regions[k].mute = false; used.push_back({s0, e0}); }
+    }
+    for (Region& r : regions) track.regions.push_back(std::move(r));
+    return true;
+}
+
 void Session::stopRecording() {
     if (!m_recording.exchange(false)) return;
     const bool audio = m_recAudio;
@@ -1095,6 +1134,11 @@ void Session::stopRecording() {
         for (size_t i = 0; i < m_tracks.size(); ++i)
             if (m_tracks[i].id == m_recTrackId.load()) ti = int(i);
         if (ti < 0) return;
+        // Loop recording: with the cycle on, every pass of the loop becomes a take of its own (the newest complete pass plays, the others are
+        // muted and lie under it, ready for swipeComp). Not with punch, which keeps one range only.
+        if (audio && m_loopOn && !(m_punchOn && m_punchOut > m_punchIn + 1e-6) && addLoopTakes(m_tracks[size_t(ti)], take, *tm)) {
+            // the takes are in place
+        } else {
         Region r;
         r.start = m_recStartBeat;
         if (audio) {
@@ -1116,6 +1160,7 @@ void Session::stopRecording() {
             for (Note n : notes) { n.start = std::max(0.0, n.start - m_recStartBeat); r.notes.push_back(n); }
         }
         m_tracks[size_t(ti)].regions.push_back(std::move(r));
+        }
     }
     changed(false);
 }

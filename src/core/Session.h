@@ -542,6 +542,7 @@ private:
     std::vector<Track> m_tracks;
     std::vector<UndoState> m_undo, m_redo;
     std::vector<Marker> m_markers;   // guarded by m_mutex
+    bool addLoopTakes(Track& track, const std::vector<float>& take, const dsp::TempoMap& tm);   // one take per pass of the cycle
     std::vector<std::string> m_sceneNames;                 // clip launcher (guarded by m_mutex)
     std::map<std::pair<int, int>, Region> m_clips;         // (track id, scene) -> clip (guarded by m_mutex)
     std::string m_autosaveDir;
