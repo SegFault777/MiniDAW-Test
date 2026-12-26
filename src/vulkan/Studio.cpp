@@ -2,6 +2,7 @@
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the frame loop, window layout, menu bar, transport, status bar, keyboard shortcuts, command registry and palette.
+#include "../ui/ThemeMap.h"
 #include "LogoDraw.h"
 #include "IconFont.h"
 #include "Studio.h"
@@ -22,6 +23,10 @@ std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(),
 
 Studio::Studio(core::Session& session, Host host) : m_s(session), m_host(std::move(host)) {
     registerCommands();
+    {
+        const auto it = m_host.settings.find("theme");
+        thememap::gLight = it != m_host.settings.end() && it->second == "light";
+    }
     {   // icon style: the fonts of Material Symbols are optional, a missing font falls back to the classic icons
         auto& th = IconTheme::instance();
         if (!m_host.iconFontDirs.empty()) th.setFontDirs(m_host.iconFontDirs);

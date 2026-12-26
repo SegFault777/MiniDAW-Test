@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the command registry. One table feeds the menus, the keyboard shortcuts, the command palette and the F1 sheet.
 #include <algorithm>
+#include "../ui/ThemeMap.h"
 #include "../core/Files.h"
 #include "Studio.h"
 
@@ -370,6 +371,11 @@ void Studio::registerCommands() {
     addCmd("Mix", "Show Step Sequencer", "Ctrl+3", '3', C, [this] { m_dock = DockTab::Steps; m_showDock = true; });
     addCmd("Mix", "Show Devices", "Ctrl+4", '4', C, [this] { m_dock = DockTab::Devices; m_showDock = true; });
     addCmd("Mix", "Show Snapshots", "Ctrl+5", '5', C, [this] { m_dock = DockTab::Snapshots; m_showDock = true; });
+    addCmd("View", "Light Theme", "", 0, 0, [this] {
+        thememap::gLight = !thememap::gLight;
+        m_host.settings["theme"] = thememap::gLight ? "light" : "dark";
+        if (m_host.applySettings) m_host.applySettings(m_host.settings);
+    }, {}, [] { return thememap::gLight; });
     addCmd("Mix", "Show Launcher", "", 0, 0, [this] { m_dock = DockTab::Launcher; m_showDock = true; });
     addCmd("Mix", "Show Automation", "Ctrl+6", '6', C, [this] { m_dock = DockTab::Automation; m_showDock = true; });
     addCmd("Mix", "Show Drummer", "Ctrl+7", '7', C, [this] { m_dock = DockTab::Drummer; m_showDock = true; });

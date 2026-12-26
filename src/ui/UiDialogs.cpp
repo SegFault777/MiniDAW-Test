@@ -4,6 +4,7 @@
 // Parameter dialogs of the Qt-free UI (the counterparts of the Qt dialogs of MainWindow.cpp).
 #include <algorithm>
 #include <cmath>
+#include "ThemeMap.h"
 #include "../core/FileTypes.h"
 #include "../core/MidiOps.h"
 #include "../dsp/Drummer.h"
@@ -269,8 +270,8 @@ void NativeUi::dlgAux(int bus) {
 }
 
 void NativeUi::dlgAbout() {
-    openDialog(std::make_unique<Dialog>("About MiniDAW", Dialog::Values{Field::picture(logo::kWordmark),
-        Field::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."), Field::picture(logo::kForWin32),
+    openDialog(std::make_unique<Dialog>("About MiniDAW", Dialog::Values{Field::picture(thememap::gLight ? logo::kWordmarkDark : logo::kWordmark),
+        Field::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."), Field::picture(thememap::gLight ? logo::kForWin32Dark : logo::kForWin32),
         Field::note("Qt-free native version. GPL-3.0-or-later. Fonts: Liberation Sans (SIL OFL)."),
         Field::note("Windows and Win32 are trademarks of the Microsoft group of companies."),
         Field::note("MiniDAW logo (c) SegFault777, CC BY-NC-SA 4.0.")}, nullptr, "Close", false));
@@ -363,8 +364,11 @@ void NativeUi::dlgPreferences() {
                                  message("Added " + dir + " - scanning plug-ins in the background...");
                                  m_reopenPrefs = true;
                              }, true),
-                             Field::note("Restart MiniDAW to apply a new language. Autosave 0 = off.")};
+                             Field::note("Restart MiniDAW to apply a new language. Autosave 0 = off."),
+                             Field::choice("Theme", {"Dark", "Light"}, thememap::gLight ? 1 : 0)};
     openDialog(std::make_unique<Dialog>("Preferences", std::move(fields), [this, outs, ins, midis, langList, bufs](const Dialog::Values& v) {
+        thememap::gLight = v.back().index == 1;
+        m_host.settings["theme"] = thememap::gLight ? "light" : "dark";
         std::map<std::string, std::string> s = m_host.settings;
         s["output"] = v[0].index == 0 ? "" : outs[size_t(v[0].index - 1)].first;
         s["buffer"] = std::to_string(bufs[v[1].index]);

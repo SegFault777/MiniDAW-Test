@@ -12,6 +12,7 @@
 namespace core { class TranslationTable; }
 
 #include "LogoData.h"
+#include "ThemeMap.h"
 
 namespace ui {
 
@@ -107,10 +108,13 @@ private:
 
 /// Draws a logo of LogoData.h (runs of pixels).
 inline void drawLogo(Canvas& c, const logo::Image& im, int x, int y) {
+    const bool raw = thememap::gRaw;
+    thememap::gRaw = true;
     for (std::size_t i = 0; i < im.count; ++i) {
         const logo::Run& r = im.runs[i];
         c.fillRect({x + r.x, y + r.y, r.n, 1}, r.argb);
     }
+    thememap::gRaw = raw;
 }
 
 }  // namespace ui

@@ -9,28 +9,37 @@
 #include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
+#include <QSettings>
 #include <QStyleFactory>
 
 namespace theme {
 
 void apply(QApplication& app) {
+    const bool light = QSettings().value("ui/theme", "dark").toString() == "light";
+    if (light) {
+        kBg = QColor(225, 227, 232);
+        kPanel = QColor(240, 241, 244);
+        kPanelDark = QColor(252, 252, 253);
+        kText = QColor(30, 32, 40);
+        kDim = QColor(100, 104, 116);
+    }
     app.setStyle(QStyleFactory::create("Fusion"));
     QPalette p;
     p.setColor(QPalette::Window, kBg);
     p.setColor(QPalette::WindowText, kText);
     p.setColor(QPalette::Base, kPanelDark);
-    p.setColor(QPalette::AlternateBase, QColor(38, 38, 42));
+    p.setColor(QPalette::AlternateBase, light ? QColor(244, 245, 248) : QColor(38, 38, 42));
     p.setColor(QPalette::Text, kText);
     p.setColor(QPalette::Button, kPanel);
     p.setColor(QPalette::ButtonText, kText);
     p.setColor(QPalette::Highlight, kAccent);
     p.setColor(QPalette::HighlightedText, Qt::white);
-    p.setColor(QPalette::ToolTipBase, QColor(50, 50, 55));
+    p.setColor(QPalette::ToolTipBase, light ? QColor(255, 255, 255) : QColor(50, 50, 55));
     p.setColor(QPalette::ToolTipText, kText);
     p.setColor(QPalette::Disabled, QPalette::Text, kDim);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, kDim);
     app.setPalette(p);
-    app.setStyleSheet(R"(
+    QString sheet = QString::fromLatin1(R"(
         QMenuBar { background: #232326; }
         QMenuBar::item:selected { background: #3d8bff; }
         QMenu { background: #2f2f33; border: 1px solid #44444a; }
@@ -60,6 +69,14 @@ void apply(QApplication& app) {
         QGroupBox { border: 1px solid #45454b; border-radius: 4px; margin-top: 10px; padding-top: 6px; }
         QGroupBox::title { subcontrol-origin: margin; left: 8px; color: #8c8c94; }
     )");
+    if (light) {   // the dark colours of the sheet, one by one
+        static const char* const kSwap[][2] = {{"#232326", "#e4e6eb"}, {"#2f2f33", "#eef0f3"}, {"#44444a", "#c6cad2"}, {"#3d3d42", "#d9dce3"}, {"#4a4a52", "#cdd1d9"},
+            {"#5a5a64", "#b4b9c4"}, {"#3a3a40", "#f7f8fa"}, {"#46464e", "#e6e8ed"}, {"#1d1d20", "#c2c6ce"}, {"#3a3a3f", "#ffffff"}, {"#1f1f22", "#ffffff"},
+            {"#45454b", "#c2c6ce"}, {"#18181a", "#c9ccd4"}, {"#d4d4da", "#6b7080"}, {"#55555c", "#b4b9c4"}, {"#323237", "#ffffff"}, {"#dedee2", "#1e2028"}};
+        for (const auto& c : kSwap) sheet.replace(QLatin1String(c[0]), QLatin1String(c[1]));
+        sheet.replace(QStringLiteral("color: white;"), QStringLiteral("color: #1e2028;"));
+    }
+    app.setStyleSheet(sheet);
 }
 
 QIcon icon(Glyph g, const QColor& off, const QColor& on) {

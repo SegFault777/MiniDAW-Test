@@ -66,6 +66,11 @@ int main(int argc, char** argv) {
     c.savePpm("/tmp/minidaw_ui_about.ppm");
     u.key(ui::KeyEscape, 0);
     u.paint(c);
+    thememap::gLight = true;
+    u.paint(c);
+    c.savePpm("/tmp/minidaw_ui_light.ppm");
+    thememap::gLight = false;
+    u.paint(c);
 
     // -- transport buttons: clicking Play starts, clicking again pauses
     auto clickAt = [&](int x, int y, int b = 0) { u.mouseDown(x, y, b, 0); u.mouseUp(x, y, b, 0); u.paint(c); };

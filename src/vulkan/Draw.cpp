@@ -1,6 +1,7 @@
 // MiniDAW - a lightweight Logic Pro-inspired digital audio workstation
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../ui/ThemeMap.h"
 #include "Draw.h"
 #include "Text.h"
 
@@ -23,7 +24,7 @@ namespace {
 std::uint32_t pack(Color c) {   // 0xAARRGGBB -> bytes R, G, B, A in memory order
     return ((c >> 16) & 255u) | (((c >> 8) & 255u) << 8) | ((c & 255u) << 16) | (((c >> 24) & 255u) << 24);
 }
-Vertex vert(float x, float y, float u, float v, float hx, float hy, float r, float s, Color c) { return {x, y, u, v, hx, hy, r, s, pack(c)}; }
+Vertex vert(float x, float y, float u, float v, float hx, float hy, float r, float s, Color c) { return {x, y, u, v, hx, hy, r, s, pack(thememap::map(c))}; }
 }  // namespace
 
 void DrawList::begin(float widthDp, float heightDp, float scale, Fonts* fonts) {

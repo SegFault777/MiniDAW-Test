@@ -1,6 +1,7 @@
 // MiniDAW - a lightweight Logic Pro-inspired digital audio workstation
 // Copyright (C) 2026 MiniDAW contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "ThemeMap.h"
 #include "Canvas.h"
 
 #include <algorithm>
@@ -107,6 +108,7 @@ void Canvas::popClip() {
 
 void Canvas::blend(int x, int y, Rgba c, int coverage) {
     if (!m_clip.contains(x, y)) return;
+    c = thememap::map(c);
     const int a = alphaOf(c) * std::clamp(coverage, 0, 255) / 255;
     if (a <= 0) return;
     Rgba& d = m_px[size_t(y) * size_t(m_w) + size_t(x)];
@@ -115,7 +117,7 @@ void Canvas::blend(int x, int y, Rgba c, int coverage) {
     d = 0xff000000u | (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-void Canvas::clear(Rgba c) { std::fill(m_px.begin(), m_px.end(), c | 0xff000000u); }
+void Canvas::clear(Rgba c) { std::fill(m_px.begin(), m_px.end(), thememap::map(c) | 0xff000000u); }
 
 void Canvas::fillRect(const Rect& r, Rgba c) {
     const Rect v = r.intersect(m_clip);

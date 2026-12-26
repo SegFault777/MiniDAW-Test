@@ -90,6 +90,13 @@ PreferencesDialog::PreferencesDialog(Engine* e, QWidget* parent) : QDialog(paren
     m_initialLanguage = s.value("ui/language", "auto").toString();
     m_language->setCurrentIndex(std::max(0, m_language->findData(m_initialLanguage)));
     gf->addRow(tr("Language"), m_language);
+    auto* themeBox = new QComboBox;
+    themeBox->addItem(tr("Dark"), "dark");
+    themeBox->addItem(tr("Light"), "light");
+    themeBox->setCurrentIndex(std::max(0, themeBox->findData(s.value("ui/theme", "dark").toString())));
+    connect(themeBox, &QComboBox::currentIndexChanged, this, [themeBox] { QSettings().setValue("ui/theme", themeBox->currentData().toString()); });
+    gf->addRow(tr("Theme"), themeBox);
+    gf->addRow(QString(), new QLabel(tr("Restart MiniDAW to apply a new theme.")));
     m_autosave = new QSpinBox;
     m_autosave->setRange(0, 60);
     m_autosave->setSuffix(tr(" min"));

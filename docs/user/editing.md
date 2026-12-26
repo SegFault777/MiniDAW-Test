@@ -157,6 +157,10 @@ Select a Drummer region and open the **Drummer** tab.
 
 Open the **Launcher** tab of the bottom panel (*Mix > Show Launcher*). Each row is a scene, each column a track. Select a region on a track and click **+** in a cell to keep a copy of it as a clip. Click a clip to launch it: it starts at the next bar (change **Quantize** to half bar, beat or now) and repeats for 64 beats; launching another clip on the same track replaces it from the same boundary on. Click a scene name to launch the whole row (tracks that have no clip in the scene stop), the small square at the top of a column stops that track, **Stop All** stops everything. What was launched is put on the timeline as ordinary regions, so you can edit, bounce and save it. The scenes and the clips in the cells are saved with the project (a clip of a fresh recording that has no file of its own is not).
 
+## Light and dark theme
+
+Preferences > **Theme** switches between Dark and Light (the Vulkan version also has *View > Light Theme*). The Vulkan and Native versions change at once, the Qt version at its next start.
+
 ## Punch In / Out, pre-roll and the input level (Vulkan version)
 
 With the cycle on (and punch off) every pass of an audio recording becomes a take of its own; the newest complete pass plays, the others are muted under it for comping. *Transport > Punch In/Out* turns punch on; *Set Punch to Cycle Range* takes the range from the cycle range (the range shows as a red band above the ruler). With punch on, a recording keeps only what lies between the punch-in and the punch-out and stops by itself at the punch-out; MIDI notes outside the range are ignored. *Pre-roll: Next Setting* cycles 0 / 1 / 2 / 4 bars that play before the recording starts. The bar under the record button shows the input level; it turns red when the input reached full scale (click it to reset). Punch and pre-roll are saved with the project.

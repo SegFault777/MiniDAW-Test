@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Vulkan UI: the modal parameter dialog and every dialog built on it, plus the file commands.
 #include <cmath>
+#include "../ui/ThemeMap.h"
 #include "LogoDraw.h"
 #include "IconFont.h"
 #include "../core/LogicImport.h"
@@ -601,8 +602,8 @@ void Studio::dlgAux(int bus) {
 }
 
 void Studio::dlgAbout() {
-    openDialog("About MiniDAW", {DlgField::picture(logo::kWordmark), DlgField::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."),
-                                 DlgField::note("Vulkan user interface. GPL-3.0-or-later."), DlgField::picture(logo::kForVulkan),
+    openDialog("About MiniDAW", {DlgField::picture(thememap::gLight ? logo::kWordmarkDark : logo::kWordmark), DlgField::note("MiniDAW - a lightweight Logic Pro-inspired digital audio workstation."),
+                                 DlgField::note("Vulkan user interface. GPL-3.0-or-later."), DlgField::picture(thememap::gLight ? logo::kForVulkanDark : logo::kForVulkan),
                                  DlgField::note("Vulkan is a registered trademark of the Khronos Group Inc."),
                                  DlgField::note("MiniDAW logo (c) SegFault777, CC BY-NC-SA 4.0."),
                                  DlgField::note(fmt(m_host.portable ? "Portable mode: settings are kept in %1." : "Settings are kept in %1.", m_host.dataDir + "\\vulkan-settings.ini"))}, nullptr, "Close");
@@ -641,6 +642,7 @@ void Studio::dlgPreferences() {
                                DlgField::number("Autosave every", std::atof(get("autosave", "2").c_str()), 0, 60, 1, 0, " min"), DlgField::input("Loops folder", get("loops", m_host.loopFolder)), DlgField::input("VST3 folders (separate with ;)", get("vst3Folders", "")),
                                DlgField::slider("Interface scale", std::atof(get("uiScale", "1").c_str()), 0.75, 2.0, 2, " x"),
                                DlgField::choice("Icon style", iconStyleNames, int(IconTheme::instance().style())),
+                               DlgField::choice("Theme", {"Dark", "Light"}, thememap::gLight ? 1 : 0),
                                DlgField::note("Restart MiniDAW to apply a new language or scale. Autosave 0 = off."),
                                DlgField::note("Material Symbols needs its font files in the fonts folder."),
                                DlgField::note("Without them the classic icons are used."),
@@ -661,6 +663,8 @@ void Studio::dlgPreferences() {
         const IconStyle iconStyle = IconStyle(std::clamp(v[10].index, 0, 3));
         s["iconStyle"] = IconTheme::styleKey(iconStyle);
         IconTheme::instance().setStyle(iconStyle);   // takes effect at once
+        thememap::gLight = v[11].index == 1;
+        s["theme"] = thememap::gLight ? "light" : "dark";
         m_host.settings = s;
         if (!v[7].text.empty() && v[7].text != m_host.loopFolder) { m_host.loopFolder = v[7].text; m_loopsLoaded = false; }
         m_s.setRecordingOffsetMs(int(v[3].value));

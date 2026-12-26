@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [0.15] - in progress
 
+### Added (wip15: light theme)
+- **Theme: Dark / Light** in Preferences (Vulkan, Native and Qt); the Vulkan version also has *View > Light Theme* and applies it at once, as does the Native version. The setting is kept (`theme` / Qt `ui/theme`).
+- Vulkan and Native translate every colour where it is drawn (`src/ui/ThemeMap.h`): greys change their lightness, strong colours keep their hue (bright ones are darkened a little to be readable on white), logos are not changed, and About uses the wordmarks made for light backgrounds.
+- Qt: a light palette and the style sheet with its colours swapped, applied at the next start. Not compiled here; widgets that paint with their own dark colours may stay dark.
+- Not done: the Apple app follows its own appearance and has no switch.
+- Tests: the command and both toolkits' light screens in the UI tests.
+
 ### Added (wip14: loop recording takes)
 - With the cycle on, an audio recording that passes the end of the loop becomes one take per pass, each a region of its own on the track (`Session::addLoopTakes`). The newest complete pass plays; the others are muted and lie under it, ready for Quick Swipe Comping (`swipeComp`). One undo step for the whole recording. Not with punch, and MIDI recording is unchanged.
 - Tests: `testV015LoopTakes` (two and a half passes, a start in the middle of the loop, no complete pass, one take when the loop end is not reached or punch is on; ASan/UBSan clean) and a loop recording in the Vulkan UI test.

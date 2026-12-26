@@ -10,18 +10,18 @@ class QApplication;
 
 namespace theme {
 
-inline const QColor kBg(43, 43, 46);
-inline const QColor kPanel(52, 52, 56);
-inline const QColor kPanelDark(30, 30, 33);
-inline const QColor kAccent(61, 139, 255);
-inline const QColor kText(222, 222, 226);
-inline const QColor kDim(140, 140, 148);
-inline const QColor kRed(235, 68, 68);
-inline const QColor kGreen(70, 200, 110);
-inline const QColor kYellow(250, 200, 60);
-inline const QColor kOrange(255, 159, 28);
+inline QColor kBg(43, 43, 46);
+inline QColor kPanel(52, 52, 56);
+inline QColor kPanelDark(30, 30, 33);
+inline QColor kAccent(61, 139, 255);
+inline QColor kText(222, 222, 226);
+inline QColor kDim(140, 140, 148);
+inline QColor kRed(235, 68, 68);
+inline QColor kGreen(70, 200, 110);
+inline QColor kYellow(250, 200, 60);
+inline QColor kOrange(255, 159, 28);
 
-/// Installs the dark Fusion palette and the application style sheet.
+/// Installs the Fusion palette and the application style sheet of the chosen theme (setting "ui/theme": "dark" or "light", read at start).
 void apply(QApplication& app);
 
 /// Shapes of the transport icons drawn at runtime (no image resources needed).

@@ -21,6 +21,7 @@ int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 using namespace core;
 using namespace vkui;
+#include "../src/ui/ThemeMap.h"
 
 static std::string wav(const char* name, double secs, bool beats = false) {
     std::vector<float> pcm(size_t(secs * 44100) * 2);
@@ -1126,6 +1127,21 @@ int main(int argc, char** argv) {
         const Rect rb = rp.st->recordButtonRect();
         rp.click(rb.cx(), rb.bottom() + 5); rp.frame(2);   // a click on the level bar resets it
         CHECK(!sp.inputClipped());
+    }
+    // ---- light theme: the command and the preference switch it, the screens stay readable
+    {
+        Rig rl;
+        rl.frame(2);
+        CHECK(!thememap::gLight);
+        CHECK(rl.st->runCommand("Light Theme"));
+        rl.frame(3);
+        CHECK(thememap::gLight);
+        rl.shot("/tmp/vk_light_main.ppm");
+        CHECK(rl.st->runCommand("About MiniDAW"));
+        rl.frame(3);
+        rl.shot("/tmp/vk_light_about.ppm");
+        CHECK(rl.st->runCommand("Light Theme"));
+        CHECK(!thememap::gLight);
     }
     // ---- loop recording: every pass of the cycle is a take on the track
     {
